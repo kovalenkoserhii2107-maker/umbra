@@ -5,6 +5,7 @@ import { LoadingMotion } from "../components/LoadingMotion";
 import { profileUrl } from "../lib/catalog";
 import { plural, runtimeLabel, yearOf } from "../lib/format";
 import { fetchCriticScores, fetchImdbRating } from "../lib/ratings";
+import { fetchMdbScores, mdbTiles } from "../lib/mdblist";
 import { fetchOmdbInfo } from "../lib/omdb";
 import {
   awardsLabel,
@@ -136,6 +137,7 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
   const imdbId = item.external_ids?.imdb_id || "";
   const imdb = useAsync(() => fetchImdbRating(imdbId), [imdbId]);
   const critics = useAsync(() => fetchCriticScores(imdbId), [imdbId]);
+  const mdb = useAsync(() => fetchMdbScores(media, item.id), [media, item.id]);
   const omdb = useAsync(
     () => (imdbId ? fetchOmdbInfo(imdbId) : Promise.resolve(null)),
     [imdbId],
@@ -488,6 +490,10 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
             ? "#ffcc33"
             : "#ff4d4d",
     },
+    // Letterboxd and the blend from MDBList, when it answers.
+    ...mdbTiles(mdb.data, mdb.loading)
+      .filter((t) => t.label === "Letterboxd" || t.label === "MDBList")
+      .map(({ label, value, sub, color }) => ({ label, value, sub, color })),
   ];
   const lead = crewRows(item).find(
     (r) => r.role === "Режисер" || r.role === "Творці",

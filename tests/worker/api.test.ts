@@ -88,6 +88,7 @@ describe("umbra-api", () => {
         opencritic: true,
         steam: true,
         ai: false,
+        mdblist: false,
       },
     });
     expect(JSON.stringify(body)).not.toContain("client-secret");

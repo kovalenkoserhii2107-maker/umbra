@@ -13,6 +13,7 @@ import {
   tasteSeed,
 } from "../lib/spotlight";
 import { loadShelf, shelfOrder, SHELVES } from "../lib/shelves";
+import { loadMdbList, mdbShelfLists } from "../lib/mdblist";
 import { localIso } from "../lib/releases";
 import {
   continueWatching,
@@ -37,6 +38,13 @@ import {
 } from "../lib/collection";
 
 const recent = (a: LibraryItem, b: LibraryItem) => b.updatedAt - a.updatedAt;
+
+/** MDBList's lists go after the first six shelves. */
+const withLists = (shelves: CardRow[], lists: CardRow[]) => [
+  ...shelves.slice(0, 6),
+  ...lists,
+  ...shelves.slice(6),
+];
 
 function useFeed(id: FeedId, seed?: { type: MediaType; id: number }) {
   const key = seed ? `tv:feed:${id}:${seed.type}:${seed.id}` : `tv:feed:${id}`;
@@ -105,6 +113,22 @@ export function TvHome() {
     },
     [],
     "tv:shelves",
+  );
+  // Popular public lists from MDBList, with their first page.
+  const mdbLists = useAsync(
+    async () => {
+      const lists = await mdbShelfLists();
+      return Promise.all(
+        lists.map((l) =>
+          loadMdbList(l.id).then(
+            (page) => [l, page.results] as const,
+            () => [l, [] as TmdbItem[]] as const,
+          ),
+        ),
+      );
+    },
+    [],
+    "tv:mdb-lists",
   );
   const upcoming = useFeed("upcoming");
   const upcomingTv = useFeed("upcoming-tv");
@@ -193,12 +217,19 @@ export function TvHome() {
       feedRow("theaters", theaters.data),
       feedRow("airing", airing.data),
       feedRow("recs", recs.data),
-      ...shelfOrder(forYou.data ? tasteGenres(forYou.data.recs) : null).map(
-        (shelf): CardRow => ({
-          key: shelf.id,
-          title: shelf.title,
-          cards: cardsOf(shelves.data?.[shelf.id] ?? [], shelf.type),
-        }),
+      ...withLists(
+        shelfOrder(forYou.data ? tasteGenres(forYou.data.recs) : null).map(
+          (shelf): CardRow => ({
+            key: shelf.id,
+            title: shelf.title,
+            cards: cardsOf(shelves.data?.[shelf.id] ?? [], shelf.type),
+          }),
+        ),
+        (mdbLists.data ?? []).map(([list, items]): CardRow => ({
+          key: `mdb-${list.id}`,
+          title: `${list.name} · MDBList`,
+          cards: cardsOf(items),
+        })),
       ),
       feedRow("upcoming", upcoming.data),
       feedRow("upcoming-tv", upcomingTv.data),
@@ -217,6 +248,7 @@ export function TvHome() {
     recs.data,
     forYou.data,
     shelves.data,
+    mdbLists.data,
     upcoming.data,
     upcomingTv.data,
     topMovies.data,

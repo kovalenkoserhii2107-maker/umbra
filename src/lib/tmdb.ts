@@ -234,6 +234,8 @@ export function correctPosterUrl(url: string) {
 
 export function posterUrl(path?: string | null, size = "w342") {
   if (!path) return "";
+  // Some sources (MDBList) give a full address instead of a TMDB path.
+  if (/^https:\/\//.test(path)) return path;
   return correctPosterUrl(`${IMG}/${size}${path}`);
 }
 

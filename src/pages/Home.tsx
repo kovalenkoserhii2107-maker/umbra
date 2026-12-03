@@ -21,8 +21,9 @@ import {
   tasteSeed,
   type Spotlight,
 } from "../lib/spotlight";
-import { shelfOrder, type ShelfMeta } from "../lib/shelves";
-import { loadFeedPage, FEEDS } from "../lib/feeds";
+import { shelfOrder } from "../lib/shelves";
+import { mdbShelfLists } from "../lib/mdblist";
+import { loadFeedPage, FEEDS, type FeedId } from "../lib/feeds";
 import { useAppState, type LibraryItem } from "../state";
 import { isTv } from "../lib/tvMode";
 import {
@@ -354,13 +355,16 @@ function ContinueRow({
   );
 }
 
+/** A shelf of the home screen: a genre, a theme or an MDBList list. */
+type ShelfLike = { id: FeedId; title: string; type?: MediaType };
+
 /** A genre or theme shelf: asks TMDB only once it nears the screen. */
 function ShelfRow({
   shelf,
   animate,
   hide,
 }: {
-  shelf: ShelfMeta;
+  shelf: ShelfLike;
   animate: boolean;
   hide: (list: TmdbItem[]) => TmdbItem[];
 }) {
@@ -403,7 +407,7 @@ function ShelfData({
   animate,
   hide,
 }: {
-  shelf: ShelfMeta;
+  shelf: ShelfLike;
   animate: boolean;
   hide: (list: TmdbItem[]) => TmdbItem[];
 }) {
@@ -477,6 +481,7 @@ export function HomePage() {
     `home:recs:${seed?.type ?? ""}:${seed?.id ?? ""}`,
   );
   const airing = useAsync(() => loadFeedPage("airing", 1), [], "home:airing");
+  const mdbLists = useAsync(() => mdbShelfLists(), [], "home:mdb-lists");
 
   // Personal shelf enrichments (cached across reloads in localStorage).
   const watchingShows = useAsync(
@@ -662,7 +667,15 @@ export function HomePage() {
         items={watchlist}
         animate={animate}
       />
-      {shelves.map((shelf) => (
+      {[
+        ...shelves.slice(0, 6),
+        // Popular public lists from MDBList, a different few each day.
+        ...(mdbLists.data ?? []).map((l): ShelfLike => ({
+          id: `mdb-${l.id}`,
+          title: `${l.name} · MDBList`,
+        })),
+        ...shelves.slice(6),
+      ].map((shelf) => (
         <ShelfRow
           key={shelf.id}
           shelf={shelf}

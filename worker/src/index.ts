@@ -14,6 +14,7 @@ import { IGDB_ENDPOINTS, igdbQuery } from "./igdb";
 import { gamePassList } from "./gamepass";
 import { country, currentDeals, gamePrices } from "./itad";
 import { openCritic } from "./opencritic";
+import { batchScores, listItems, titleScores, topLists } from "./mdblist";
 import { INVITE_UID, inviteResponse, shareResponse } from "./share";
 import { verifySteamLogin } from "./steam";
 import { steamApp } from "./steamStore";
@@ -64,6 +65,7 @@ function health(env: Env) {
       opencritic: Boolean(env.OPENCRITIC_API_KEY),
       steam: Boolean(env.STEAM_API_KEY),
       ai: Boolean(env.ANTHROPIC_API_KEY),
+      mdblist: Boolean(env.MDBLIST_API_KEY),
     },
   };
 }
@@ -105,6 +107,16 @@ async function mintToken(deps: Deps, uid: string) {
   return customToken(account, uid, deps.now(), claims);
 }
 
+/** A JSON body as it is, cached by browsers for `maxAge` seconds. */
+function jsonText(body: string, maxAge: number) {
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": `public, max-age=${maxAge}`,
+    },
+  });
+}
+
 async function route(
   request: Request,
   deps: Deps,
@@ -114,6 +126,38 @@ async function route(
 
   if (request.method === "GET" && path === "/health")
     return json(health(deps.env));
+
+  // MDBList: ratings of a title, of many titles, and public lists.
+  const mdbTitle = path.match(/^\/mdblist\/title\/(movie|tv)\/(\d{1,10})$/);
+  if (mdbTitle && request.method === "GET")
+    return jsonText(
+      await titleScores(
+        deps,
+        mdbTitle[1] as "movie" | "tv",
+        Number(mdbTitle[2]),
+      ),
+      3600,
+    );
+  if (path === "/mdblist/scores" && request.method === "POST") {
+    const body = (await request.json().catch(() => null)) as {
+      type?: string;
+      ids?: unknown;
+    } | null;
+    const type = body?.type === "tv" ? "tv" : "movie";
+    const ids = Array.isArray(body?.ids) ? body.ids.map(Number) : [];
+    if (!ids.length) throw new ApiError(400, "bad_ids", "ids are required");
+    return json(await batchScores(deps, type, ids));
+  }
+  if (path === "/mdblist/lists/top" && request.method === "GET")
+    return jsonText(await topLists(deps), 3600);
+  const mdbList = path.match(/^\/mdblist\/list\/(\d{1,10})$/);
+  if (mdbList && request.method === "GET") {
+    const page = Math.min(
+      50,
+      Math.max(1, Number(url.searchParams.get("page")) || 1),
+    );
+    return jsonText(await listItems(deps, Number(mdbList[1]), page), 1800);
+  }
 
   const igdb = path.match(/^\/igdb\/([a-z_]+)$/);
   if (igdb && request.method === "POST") {

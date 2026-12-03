@@ -18,6 +18,10 @@ export type Env = {
   SITE_URL?: string;
   /** Anthropic key for the AI picker (a repository secret). */
   ANTHROPIC_API_KEY?: string;
+  /** MDBList key (a repository secret): ratings from many sources, lists. */
+  MDBLIST_API_KEY?: string;
+  /** Calls to MDBList per day; 900 when not set. */
+  MDBLIST_DAILY_LIMIT?: string;
   /** Firebase project whose sign-in tokens are accepted. */
   FIREBASE_PROJECT_ID?: string;
   /** AI requests per person and in total per day. */

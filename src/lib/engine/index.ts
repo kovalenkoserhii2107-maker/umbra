@@ -14,6 +14,7 @@ import {
 } from "./profile";
 import {
   CandidatePool,
+  blendConsensus,
   FAMILY_BLOCK,
   GENRE_UK,
   LANG_UK,
@@ -24,6 +25,8 @@ import {
   type Source,
 } from "./score";
 import { loadSignals, signalKey } from "./signals";
+import { consensus, fetchMdbBatch } from "../mdblist";
+import type { MdbScores } from "../api";
 
 /*
  * Umbra's own evening picker, no AI needed.
@@ -311,6 +314,17 @@ export async function runEngine(opts: {
     random,
     today: day,
   });
+  // What critics and audiences say together, for the titles near the top.
+  const head = scored.slice(0, 40);
+  const blends = await fetchMdbBatch(
+    head.map((p) => ({ type: p.type, id: p.item.id })),
+  ).catch(() => new Map<string, MdbScores>());
+  const agreed = new Map<string, number>();
+  for (const [key, value] of blends) {
+    const c = consensus(value);
+    if (c) agreed.set(key, c);
+  }
+  blendConsensus(scored, agreed);
   const picks: Pick[] = diversify(scored).map(
     ({ key, type, item, score, reasons, match }) => ({
       key,

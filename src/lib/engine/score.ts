@@ -419,6 +419,33 @@ function reasonsFor(
     .map(([, text]) => text);
 }
 
+/**
+ * Brings in what critics and audiences say together (MDBList's blend, 0–100)
+ * for the titles near the top: half of the quality comes from it then.
+ */
+export function blendConsensus(
+  scored: Scored[],
+  consensus: Map<string, number>,
+  weight = 0.35,
+): Scored[] {
+  if (!consensus.size) return scored;
+  for (const p of scored) {
+    const c = consensus.get(p.key);
+    if (!c) continue;
+    const q = clamp01((c - 55) / 35);
+    const quality = 0.5 * p.quality + 0.5 * q;
+    p.score += (quality - p.quality) * weight;
+    p.quality = quality;
+    if (c >= 85 && !p.reasons.some((r) => r.startsWith("критики й глядачі")))
+      p.reasons = [
+        ...p.reasons.slice(0, 1),
+        `критики й глядачі разом: ${c}/100`,
+        ...p.reasons.slice(1),
+      ].slice(0, 3);
+  }
+  return scored.sort((x, y) => y.score - x.score);
+}
+
 const jaccard = (a: number[], b: number[]) => {
   if (!a.length || !b.length) return 0;
   const sb = new Set(b);

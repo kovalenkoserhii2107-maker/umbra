@@ -12,7 +12,7 @@ export function apiUrl() {
 export type ApiHealth = {
   ok: boolean;
   services: Record<
-    "igdb" | "twitch" | "itad" | "opencritic" | "steam" | "ai",
+    "igdb" | "twitch" | "itad" | "opencritic" | "steam" | "ai" | "mdblist",
     boolean
   >;
 };
@@ -389,3 +389,57 @@ export function aiTonight(
     150_000,
   );
 }
+
+// ---- MDBList: ratings from many sources and public lists (worker/src/mdblist.ts) ----
+
+export type MdbRatingKey =
+  | "imdb"
+  | "tmdb"
+  | "trakt"
+  | "letterboxd"
+  | "tomatoes"
+  | "popcorn"
+  | "metacritic"
+  | "metacriticuser"
+  | "rogerebert"
+  | "myanimelist";
+
+export type MdbScores = {
+  /** MDBList's blend of every source, 0–100. */
+  score: number | null;
+  ratings: Partial<
+    Record<MdbRatingKey, { value: number; votes?: number; url?: string }>
+  >;
+};
+
+export type MdbListInfo = {
+  id: number;
+  name: string;
+  mediatype: string;
+  items: number;
+  likes: number;
+};
+
+export type MdbListPage = {
+  items: Array<{
+    id: number;
+    type: "movie" | "tv";
+    title: string;
+    year: number | null;
+    /** A TMDB image path ("/abc.jpg") or a full address. */
+    poster: string | null;
+  }>;
+  more: boolean;
+};
+
+export const mdbTitle = (type: "movie" | "tv", id: number) =>
+  call<MdbScores>(`/mdblist/title/${type}/${id}`);
+export const mdbScores = (type: "movie" | "tv", ids: number[]) =>
+  call<Record<string, MdbScores>>(
+    "/mdblist/scores",
+    post({ type, ids }),
+    20_000,
+  );
+export const mdbTopLists = () => call<MdbListInfo[]>("/mdblist/lists/top");
+export const mdbList = (id: number, page = 1) =>
+  call<MdbListPage>(`/mdblist/list/${id}?page=${page}`);

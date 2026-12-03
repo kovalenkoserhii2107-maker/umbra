@@ -1,6 +1,7 @@
 import { tmdb, type MediaType, type TmdbItem, type TmdbPage } from "./tmdb";
 import { upcomingMovies, upcomingShows } from "./upcoming";
 import { loadShelf, SHELVES, type ShelfId } from "./shelves";
+import { loadMdbList, mdbListName } from "./mdblist";
 
 export type FeedId =
   | "theaters"
@@ -12,7 +13,9 @@ export type FeedId =
   | "imdb250-movie"
   | "imdb250-tv"
   | "recs"
-  | ShelfId;
+  | ShelfId
+  /** A public MDBList list by its id. */
+  | `mdb-${number}`;
 
 export type FeedMeta = {
   id: FeedId;
@@ -53,7 +56,14 @@ export function isShelf(id: string): id is ShelfId {
   return SHELVES.some((s) => s.id === id);
 }
 
-export function feedById(id: string) {
+export function feedById(id: string): FeedMeta | undefined {
+  const list = id.match(/^mdb-(\d+)$/);
+  if (list)
+    return {
+      id: id as FeedId,
+      title: mdbListName(Number(list[1])) ?? "Добірка MDBList",
+      more: true,
+    };
   return FEEDS.find((f) => f.id === id);
 }
 
@@ -70,6 +80,8 @@ export async function loadFeedPage(
   if (id === "imdb250-movie") return tmdb.imdbChart("movie", page);
   if (id === "imdb250-tv") return tmdb.imdbChart("tv", page);
   if (isShelf(id)) return loadShelf(id, page);
+  const list = id.match(/^mdb-(\d+)$/);
+  if (list) return loadMdbList(Number(list[1]), page);
   if (id === "recs") {
     if (recSeed) return tmdb.recommendations(recSeed.type, recSeed.id, page);
     return tmdb.trending("week", page);

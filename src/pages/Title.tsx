@@ -62,6 +62,8 @@ import {
 import { dateLabel, runtimeLabel, yearOf } from "../lib/format";
 import { byCatalogRank } from "../lib/rank";
 import { localIso } from "../lib/releases";
+import { fetchMdbScores, mdbTiles } from "../lib/mdblist";
+import type { MdbScores } from "../lib/api";
 import { useAppState } from "../state";
 import { progressOf, type Episode } from "../lib/tracking";
 import type { EpisodeRef, SeasonInfo } from "../lib/tv";
@@ -176,14 +178,19 @@ export function TitlePage() {
   const [imdb, setImdb] = useState<string | null | undefined>(undefined);
   const [critics, setCritics] = useState<CriticScores | null>(null);
   const [omdb, setOmdb] = useState<OmdbScores | null | undefined>(undefined);
+  const [mdb, setMdb] = useState<MdbScores | null | undefined>(undefined);
 
   useEffect(() => {
     let alive = true;
     setImdb(undefined);
     setCritics(null);
     setOmdb(undefined);
+    setMdb(undefined);
     const item = query.data;
     if (!item || item.id !== Number(id)) return;
+    fetchMdbScores(media, item.id).then((value) => {
+      if (alive) setMdb(value);
+    });
     const imdbId = item.external_ids?.imdb_id;
     if (!imdbId) {
       setImdb(null);
@@ -239,6 +246,11 @@ export function TitlePage() {
   const rtUrl = rottenTomatoesUrl(critics, original || title);
   const poster = posterUrl(item.poster_path, "w342");
   const criticsPending = Boolean(imdbId) && critics === null;
+  // MDBList fills what OMDb and Wikidata do not know.
+  const tomatometer =
+    critics?.tomatometer ?? mdb?.ratings.tomatoes?.value ?? null;
+  const metascore =
+    critics?.metascore ?? mdb?.ratings.metacritic?.value ?? null;
 
   function markEpisode(ep: Episode) {
     if (mine) {
@@ -265,8 +277,11 @@ export function TitlePage() {
       label: "IMDb",
       title: "Рейтинг IMDb",
       value:
-        imdb || omdb?.imdbRating || (imdb === undefined ? undefined : null),
-      sub: votesShort(omdb?.imdbVotes),
+        imdb ||
+        omdb?.imdbRating ||
+        mdb?.ratings.imdb?.value.toFixed(1) ||
+        (imdb === undefined ? undefined : null),
+      sub: votesShort(omdb?.imdbVotes ?? mdb?.ratings.imdb?.votes),
       color: "#f5c518",
       href: imdbId ? `https://www.imdb.com/title/${imdbId}/` : undefined,
     },
@@ -284,30 +299,28 @@ export function TitlePage() {
     {
       label: "Tomatoes",
       title: "Rotten Tomatoes — частка позитивних рецензій критиків",
-      value: criticsPending
-        ? undefined
-        : critics?.tomatometer != null
-          ? `${critics.tomatometer}%`
-          : null,
+      value:
+        tomatometer != null
+          ? `${Math.round(tomatometer)}%`
+          : criticsPending
+            ? undefined
+            : null,
       sub:
-        critics?.tomatometer != null
-          ? critics.tomatometer >= 60
-            ? "свіжий"
-            : "гнилий"
-          : null,
-      color: tomatoColor(critics?.tomatometer ?? 100),
+        tomatometer != null ? (tomatometer >= 60 ? "свіжий" : "гнилий") : null,
+      color: tomatoColor(tomatometer ?? 100),
       href: rtUrl,
     },
     {
       label: "Metacritic",
       title: "Metascore — зведена оцінка критиків",
-      value: criticsPending
-        ? undefined
-        : critics?.metascore != null
-          ? String(critics.metascore)
-          : null,
-      sub: critics?.metascore != null ? "критики" : null,
-      color: metascoreColor(critics?.metascore ?? 0),
+      value:
+        metascore != null
+          ? String(Math.round(metascore))
+          : criticsPending
+            ? undefined
+            : null,
+      sub: metascore != null ? "критики" : null,
+      color: metascoreColor(metascore ?? 0),
       href: imdbId
         ? `https://www.imdb.com/title/${imdbId}/criticreviews/`
         : undefined,
@@ -429,6 +442,7 @@ export function TitlePage() {
       </header>
 
       <RatingsStrip tiles={tiles} />
+      <RatingsStrip tiles={mdbTiles(mdb, mdb === undefined)} />
       <FriendsOnTitle media={media} id={item.id} />
 
       <CollectionMark

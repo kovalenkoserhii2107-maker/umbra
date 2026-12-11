@@ -89,6 +89,7 @@ describe("umbra-api", () => {
         steam: true,
         ai: false,
         mdblist: false,
+        torrents: false,
       },
     });
     expect(JSON.stringify(body)).not.toContain("client-secret");

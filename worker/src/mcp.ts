@@ -3,6 +3,7 @@ import { ApiError, bump, cached, json } from "./http";
 import { firestore, type Fields } from "./firestore";
 import { checkAccess, resourceMetadataUrl } from "./mcpAuth";
 import { openOnTv, openRouteOnTv } from "./tvRemote";
+import { analyzeTaste, enrich, readSigs } from "./mcpTaste";
 
 /*
  * Umbra's MCP server (Streamable HTTP, POST /mcp, answers in JSON): what an
@@ -19,7 +20,7 @@ const STATUSES = ["watchlist", "watching", "watched", "dropped"] as const;
 type Status = (typeof STATUSES)[number];
 type Media = "movie" | "tv";
 
-const INSTRUCTIONS = `Umbra is the person's film and series tracker. Their collection has four statuses: watchlist (want to watch), watching (in progress, series), watched, dropped (gave up). Ratings are whole numbers 1-10, their own. Titles are identified by TMDB type ("movie" or "tv") and TMDB id: find them with search_catalog. To recommend, read get_taste_summary and get_library first, and do not suggest what they have watched or dropped unless asked. Change the collection only when the person asks. To show a title, use open_title: on the TV it opens by itself; for the phone it returns a link to give the person. When you have chosen a few titles together, send them with send_picks: the person sees them in Umbra (and on the TV with where=tv). In check-ins and morning briefs (Claude Duet), get_updates tells about new episodes and watchlist releases; mention only what was not watched yet.`;
+const INSTRUCTIONS = `Umbra is the person's film and series tracker. Their collection has four statuses: watchlist (want to watch), watching (in progress, series), watched, dropped (gave up). Ratings are whole numbers 1-10, their own. Titles are identified by TMDB type ("movie" or "tv") and TMDB id: find them with search_catalog. To recommend, read get_taste_summary and get_library first, and do not suggest what they have watched or dropped unless asked. Change the collection only when the person asks. To show a title, use open_title: on the TV it opens by itself; for the phone it returns a link to give the person. Selections are a category of their own («Від Claude»), never the person's statuses: when you have chosen a few titles together, send them with send_picks (where=tv shows them on the TV), keep them up to date with list_picks and update_picks, and show one again with open_picks (on the TV at once, or a link for the phone). Before recommending, read get_taste_summary: content_profile says which genres, themes and directors the person rates above or below their own average; weigh what titles are about, not only their genre, and prefer what matches the themes they love. In check-ins and morning briefs (Claude Duet), get_updates tells about new episodes and watchlist releases; mention only what was not watched yet.`;
 
 // ---- tools ----
 
@@ -80,7 +81,7 @@ export const TOOLS: Tool[] = [
     name: "get_taste_summary",
     title: "Смак",
     description:
-      "A short picture of the person's taste: counts per status, average rating, the best rated titles, recent ratings, what they dropped. Read it before recommending.",
+      "The person's taste: counts per status, average rating, best and lowest rated titles, recent ratings, what they dropped; and what the titles are about — genres, themes and directors they rate above or below their own average (content_profile). Each call analyzes more titles, so call it again while coverage is low. Read it before recommending.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -249,6 +250,97 @@ export const TOOLS: Tool[] = [
       destructiveHint: false,
       idempotentHint: false,
       openWorldHint: true,
+    },
+  },
+  {
+    name: "list_picks",
+    title: "Добірки від Claude",
+    description:
+      "The selections sent to Umbra before («Від Claude»), newest first, with their titles. They are a category of their own, apart from the person's statuses.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: read,
+  },
+  {
+    name: "update_picks",
+    title: "Змінити добірку",
+    description:
+      "Change a selection: rename it, change its note, add titles (with reasons) or take titles out. The person's statuses are not touched.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", pattern: "^[A-Za-z0-9_-]{6,40}$" },
+        title: { type: "string", minLength: 1, maxLength: 80 },
+        note: { type: "string", maxLength: 500 },
+        add: {
+          type: "array",
+          maxItems: 20,
+          items: {
+            type: "object",
+            properties: {
+              type: mediaArg,
+              id: idArg,
+              reason: { type: "string", maxLength: 300 },
+            },
+            required: ["type", "id"],
+            additionalProperties: false,
+          },
+        },
+        remove: {
+          type: "array",
+          maxItems: 30,
+          items: {
+            type: "object",
+            properties: { type: mediaArg, id: idArg },
+            required: ["type", "id"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: write,
+  },
+  {
+    name: "open_picks",
+    title: "Показати добірку",
+    description:
+      "Show a selection: where=tv opens it on the person's TV at once; where=phone returns a link to give them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", pattern: "^[A-Za-z0-9_-]{6,40}$" },
+        where: { type: "string", enum: ["tv", "phone"], default: "tv" },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+  },
+  {
+    name: "delete_picks",
+    title: "Видалити добірку",
+    description: "Delete a selection. Ask the person first.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", pattern: "^[A-Za-z0-9_-]{6,40}$" } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
     },
   },
   {
@@ -433,6 +525,47 @@ const tmdbId = (v: unknown) => {
   return id;
 };
 
+const pickId = (v: unknown) => {
+  if (typeof v !== "string" || !/^[A-Za-z0-9_-]{6,40}$/.test(v))
+    throw new ApiError(400, "bad_args", "Unknown selection id");
+  return v;
+};
+
+/** Titles of a selection as stored: looked up in TMDB, duplicates out. */
+async function pickItems(deps: Deps, list: Args[]) {
+  const seen = new Set<string>();
+  const items = await Promise.all(
+    list.map(async (x) => {
+      const type = media(x.type);
+      const id = tmdbId(x.id);
+      if (seen.has(`${type}-${id}`)) return null;
+      seen.add(`${type}-${id}`);
+      const d = await tmdb<TmdbItem & { backdrop_path?: string | null }>(
+        deps,
+        `/${type}/${id}`,
+        {},
+        6 * 3600,
+      ).catch(() => null);
+      if (!d) return null;
+      return {
+        type,
+        id,
+        title: (d.title || d.name || "").slice(0, 500),
+        poster: d.poster_path
+          ? `https://image.tmdb.org/t/p/w342${d.poster_path}`
+          : "",
+        backdrop: d.backdrop_path ?? "",
+        year: yearOf(d),
+        rating:
+          d.vote_count && d.vote_count >= 20 ? (d.vote_average ?? null) : null,
+        reason:
+          typeof x.reason === "string" ? x.reason.trim().slice(0, 300) : "",
+      };
+    }),
+  );
+  return items.filter((x): x is NonNullable<typeof x> => x !== null);
+}
+
 async function call(
   deps: Deps,
   uid: string,
@@ -459,10 +592,16 @@ async function call(
         items = [...items].sort((x, y) => x.title.localeCompare(y.title));
       const offset = int(a.offset, 0, 100000) ?? 0;
       const limit = int(a.limit, 1, 1000) ?? 200;
+      const { sigs } = await readSigs(deps, uid);
       return {
         total: items.length,
         offset,
-        items: items.slice(offset, offset + limit),
+        items: items.slice(offset, offset + limit).map((e) => {
+          const sig = sigs[`${e.type}-${e.id}`];
+          return sig
+            ? { ...e, genres: sig.g, themes: sig.k, directors: sig.d }
+            : e;
+        }),
       };
     }
     case "get_taste_summary": {
@@ -521,6 +660,23 @@ async function call(
           .filter((e) => e.status === "watchlist")
           .slice(0, 30)
           .map(short),
+        content_profile: await (async () => {
+          const sigs = await enrich(
+            deps,
+            uid,
+            items,
+            (path, params, ttl) => tmdb(deps, path, params, ttl),
+            20,
+          );
+          const profile = analyzeTaste(items, sigs);
+          return {
+            ...profile,
+            note:
+              profile.analyzed_titles < profile.engaged_titles
+                ? `Analyzed ${profile.analyzed_titles} of ${profile.engaged_titles} titles so far; call again to analyze more.`
+                : "All watched titles are analyzed.",
+          };
+        })(),
       };
     }
     case "search_catalog": {
@@ -719,10 +875,17 @@ async function call(
         fields.status = "watching";
       fields.updatedAt = new Date(deps.now());
       await store.set(path, fields);
-      return {
-        saved: entryOf({ ...fields, updatedAt: deps.now() }),
-        umbra_link: link(deps, type, id),
-      };
+      const saved = entryOf({ ...fields, updatedAt: deps.now() })!;
+      // What it is about joins the taste picture at once.
+      if (saved.status !== "watchlist")
+        await enrich(
+          deps,
+          uid,
+          [saved],
+          (p, q, ttl) => tmdb(deps, p, q, ttl),
+          1,
+        ).catch(() => null);
+      return { saved, umbra_link: link(deps, type, id) };
     }
     case "remove_from_library": {
       const type = media(a.type);
@@ -742,43 +905,7 @@ async function call(
         : [];
       if (!title || !list.length)
         throw new ApiError(400, "bad_args", "title and items are required");
-      const seen = new Set<string>();
-      const items = (
-        await Promise.all(
-          list.map(async (x) => {
-            const type = media(x.type);
-            const id = tmdbId(x.id);
-            if (seen.has(`${type}-${id}`)) return null;
-            seen.add(`${type}-${id}`);
-            const d = await tmdb<TmdbItem>(
-              deps,
-              `/${type}/${id}`,
-              {},
-              6 * 3600,
-            ).catch(() => null);
-            if (!d) return null;
-            return {
-              type,
-              id,
-              title: (d.title || d.name || "").slice(0, 500),
-              poster: d.poster_path
-                ? `https://image.tmdb.org/t/p/w342${d.poster_path}`
-                : "",
-              backdrop:
-                (d as { backdrop_path?: string | null }).backdrop_path ?? "",
-              year: yearOf(d),
-              rating:
-                d.vote_count && d.vote_count >= 20
-                  ? (d.vote_average ?? null)
-                  : null,
-              reason:
-                typeof x.reason === "string"
-                  ? x.reason.trim().slice(0, 300)
-                  : "",
-            };
-          }),
-        )
-      ).filter((x): x is NonNullable<typeof x> => x !== null);
+      const items = await pickItems(deps, list);
       if (!items.length)
         throw new ApiError(
           400,
@@ -817,6 +944,108 @@ async function call(
         tv,
         say: "It is also on the Umbra home screen as «Від Claude».",
       };
+    }
+    case "list_picks": {
+      const docs = await store.list(["users", uid, "picks"]);
+      return {
+        picks: docs
+          .map((d) => ({
+            id: d.id,
+            title: String(d.fields.title ?? ""),
+            note: String(d.fields.note ?? ""),
+            created:
+              typeof d.fields.createdAt === "number"
+                ? new Date(d.fields.createdAt).toISOString().slice(0, 10)
+                : "",
+            at: typeof d.fields.createdAt === "number" ? d.fields.createdAt : 0,
+            titles: (Array.isArray(d.fields.items) ? d.fields.items : []).map(
+              (x) => {
+                const i = x as Fields;
+                return {
+                  type: i.type,
+                  id: i.id,
+                  title: i.title,
+                  reason: i.reason,
+                };
+              },
+            ),
+            link: `${site(deps)}#/picks/${d.id}`,
+          }))
+          .sort((x, y) => y.at - x.at)
+          .map(({ at, ...rest }) => (void at, rest)),
+      };
+    }
+    case "update_picks": {
+      const pid = pickId(a.id);
+      const path = ["users", uid, "picks", pid];
+      const doc = await store.get(path);
+      if (!doc) throw new ApiError(404, "not_found", "No such selection");
+      const fields = { ...doc.fields };
+      if (typeof a.title === "string" && a.title.trim())
+        fields.title = a.title.trim().slice(0, 80);
+      if (typeof a.note === "string") fields.note = a.note.trim().slice(0, 500);
+      let items = (Array.isArray(fields.items) ? fields.items : []) as Fields[];
+      if (Array.isArray(a.remove)) {
+        const out = new Set(
+          (a.remove as Args[]).map((x) => `${x.type}-${x.id}`),
+        );
+        items = items.filter((i) => !out.has(`${i.type}-${i.id}`));
+      }
+      if (Array.isArray(a.add)) {
+        const have = new Set(items.map((i) => `${i.type}-${i.id}`));
+        const fresh = (
+          await pickItems(deps, (a.add as Args[]).slice(0, 20))
+        ).filter((i) => !have.has(`${i.type}-${i.id}`));
+        items = [...items, ...fresh];
+      }
+      fields.items = items.slice(0, 30);
+      fields.updatedAt = new Date(deps.now());
+      if (!(await store.set(path, fields, { updateTime: doc.updateTime })))
+        throw new ApiError(
+          409,
+          "changed",
+          "The selection changed meanwhile; try again",
+        );
+      return {
+        saved: true,
+        id: pid,
+        titles: (fields.items as unknown[]).length,
+        link: `${site(deps)}#/picks/${pid}`,
+      };
+    }
+    case "open_picks": {
+      const pid = pickId(a.id);
+      if (!(await store.get(["users", uid, "picks", pid])))
+        throw new ApiError(404, "not_found", "No such selection");
+      const pickLink = `${site(deps)}#/picks/${pid}`;
+      if (a.where === "phone")
+        return {
+          where: "phone",
+          link: pickLink,
+          say: "Give this link to the person.",
+        };
+      try {
+        const r = await openRouteOnTv(deps, uid, `/picks/${pid}`);
+        return { where: "tv", opened: true, tvs: r.sent };
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "no_tv")
+          return {
+            where: "tv",
+            opened: false,
+            reason:
+              "No TV with Umbra is connected or it is offline: give the link instead.",
+            link: pickLink,
+          };
+        throw error;
+      }
+    }
+    case "delete_picks": {
+      const pid = pickId(a.id);
+      const path = ["users", uid, "picks", pid];
+      if (!(await store.get(path)))
+        return { deleted: false, reason: "No such selection" };
+      await store.remove(path);
+      return { deleted: true };
     }
     case "get_updates": {
       const days = int(a.days, 1, 30) ?? 7;

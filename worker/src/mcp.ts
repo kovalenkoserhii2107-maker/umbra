@@ -463,6 +463,36 @@ type TmdbItem = {
   genre_ids?: number[];
 };
 
+/**
+ * TMDB without the edge cache, for loops over many titles: a Worker may make
+ * only so many outside calls per request (50 on the free plan), and each
+ * cached lookup costs up to three of them.
+ */
+async function tmdbDirect<T>(
+  deps: Deps,
+  path: string,
+  params: Record<string, string> = {},
+): Promise<T> {
+  const key = deps.env.TMDB_KEY;
+  if (!key) throw new ApiError(503, "tmdb_not_configured", "No TMDB key");
+  const q = new URLSearchParams({
+    language: "ru-RU",
+    include_adult: "false",
+    ...params,
+    api_key: key,
+  });
+  const r = await deps.fetch(`https://api.themoviedb.org/3${path}?${q}`);
+  if (r.status === 404)
+    throw new ApiError(404, "not_found", "No such title in TMDB");
+  if (!r.ok) throw new ApiError(502, "tmdb_error", `TMDB ${r.status}`);
+  return (await r.json()) as T;
+}
+
+/** Titles looked up in TMDB per tool call, within the Worker's limits. */
+const PROFILE_BUDGET = 8;
+const UPDATES_SHOWS = 12;
+const UPDATES_WATCHLIST = 10;
+
 async function tmdb<T>(
   deps: Deps,
   path: string,
@@ -540,11 +570,9 @@ async function pickItems(deps: Deps, list: Args[]) {
       const id = tmdbId(x.id);
       if (seen.has(`${type}-${id}`)) return null;
       seen.add(`${type}-${id}`);
-      const d = await tmdb<TmdbItem & { backdrop_path?: string | null }>(
+      const d = await tmdbDirect<TmdbItem & { backdrop_path?: string | null }>(
         deps,
         `/${type}/${id}`,
-        {},
-        6 * 3600,
       ).catch(() => null);
       if (!d) return null;
       return {
@@ -661,12 +689,16 @@ async function call(
           .slice(0, 30)
           .map(short),
         content_profile: await (async () => {
+          // A failed lookup never costs the whole summary: what is known stays.
           const sigs = await enrich(
             deps,
             uid,
             items,
-            (path, params, ttl) => tmdb(deps, path, params, ttl),
-            20,
+            (path, params) => tmdbDirect(deps, path, params),
+            PROFILE_BUDGET,
+          ).catch(
+            async () =>
+              (await readSigs(deps, uid).catch(() => ({ sigs: {} }))).sigs,
           );
           const profile = analyzeTaste(items, sigs);
           return {
@@ -1060,16 +1092,21 @@ async function call(
         return diff >= -back && diff <= ahead ? diff : null;
       };
       const items = await library(deps, uid);
+      // Series being watched first, then the most recently finished ones.
       const shows = items
         .filter(
           (e) =>
             e.type === "tv" &&
             (e.status === "watching" || e.status === "watched"),
         )
-        .slice(0, 30);
+        .sort(
+          (x, y) =>
+            Number(y.status === "watching") - Number(x.status === "watching"),
+        )
+        .slice(0, UPDATES_SHOWS);
       const waiting = items
         .filter((e) => e.status === "watchlist")
-        .slice(0, 30);
+        .slice(0, UPDATES_WATCHLIST);
       type Ep = {
         air_date?: string;
         season_number: number;
@@ -1080,10 +1117,10 @@ async function call(
         await Promise.all(
           shows.map(async (e) => {
             try {
-              const d = await tmdb<{
+              const d = await tmdbDirect<{
                 last_episode_to_air?: Ep | null;
                 next_episode_to_air?: Ep | null;
-              }>(deps, `/tv/${e.id}`, {}, 6 * 3600);
+              }>(deps, `/tv/${e.id}`);
               const ep = [d.last_episode_to_air, d.next_episode_to_air].find(
                 (x) =>
                   x && within(x.air_date, days, Math.min(days, 7)) !== null,
@@ -1117,9 +1154,9 @@ async function call(
         await Promise.all(
           waiting.map(async (e) => {
             try {
-              const d = await tmdb<
+              const d = await tmdbDirect<
                 TmdbItem & { next_episode_to_air?: Ep | null }
-              >(deps, `/${e.type}/${e.id}`, {}, 6 * 3600);
+              >(deps, `/${e.type}/${e.id}`);
               const date =
                 e.type === "movie"
                   ? d.release_date
@@ -1235,10 +1272,13 @@ async function answer(deps: Deps, uid: string, m: RpcRequest) {
           content: [{ type: "text", text: JSON.stringify(data) }],
         });
       } catch (error) {
+        // Say what went wrong: the assistant can tell the person or try again.
         const text =
           error instanceof ApiError
             ? `${error.code}: ${error.message}`
-            : "Unexpected error";
+            : `Unexpected error: ${String((error as Error)?.message ?? error).slice(0, 200)}`;
+        if (!(error instanceof ApiError))
+          console.error("mcp tool", name, error);
         return rpcResult(id, {
           isError: true,
           content: [{ type: "text", text }],

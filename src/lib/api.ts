@@ -19,7 +19,8 @@ export type ApiHealth = {
     | "steam"
     | "ai"
     | "mdblist"
-    | "mcp",
+    | "mcp"
+    | "torrents",
     boolean
   >;
 };
@@ -473,3 +474,55 @@ export async function connectAnswer(r: string, allow: boolean) {
     body: JSON.stringify({ r, allow }),
   });
 }
+
+// ---- Releases on the trackers (worker/src/torrents.ts), own account only ----
+
+export type Release = {
+  title: string;
+  tracker: string;
+  size: number;
+  seeders: number;
+  peers: number;
+  date: string | null;
+  quality: number | null;
+  hdr: "dv" | "hdr" | null;
+  source:
+    | "remux"
+    | "bluray"
+    | "bdrip"
+    | "web-dl"
+    | "webrip"
+    | "hdtv"
+    | "dvd"
+    | "cam"
+    | null;
+  voices: string[];
+  subtitles: boolean;
+  audio: string[];
+};
+
+export type TorrentSummary = {
+  count: number;
+  best: number | null;
+  hdr: boolean;
+  dv: boolean;
+  camOnly: boolean;
+  maxSeeders: number;
+  voices: string[];
+  releases: Release[];
+};
+
+export const torrents = async (
+  type: "movie" | "tv",
+  id: number,
+  q: { title: string; original: string; year: number | null },
+) =>
+  call<TorrentSummary>(
+    `/torrents/${type}/${id}?${new URLSearchParams({
+      title: q.title,
+      original: q.original,
+      year: q.year ? String(q.year) : "",
+    })}`,
+    await signedInHeaders(),
+    25_000,
+  );

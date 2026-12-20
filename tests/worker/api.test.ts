@@ -90,6 +90,7 @@ describe("umbra-api", () => {
         ai: false,
         mdblist: false,
         mcp: false,
+        torrents: false,
       },
     });
     expect(JSON.stringify(body)).not.toContain("client-secret");

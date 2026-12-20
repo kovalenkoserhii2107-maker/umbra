@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useAllPicks } from "../lib/picks";
 import { Link, useSearchParams } from "react-router-dom";
 import { Empty } from "../components";
 import { correctPosterUrl } from "../lib/tmdb";
@@ -51,8 +52,35 @@ function statusLine(item: LibraryItem) {
   return item.rating ? `${item.rating}/10` : "переглянуто";
 }
 
+/** «Підбірки від Claude»: a category of its own, apart from the statuses. */
+function AssistantPicks({ uid }: { uid: string | null }) {
+  const picks = useAllPicks(uid, 20);
+  if (!picks?.length) return null;
+  return (
+    <section aria-label="Підбірки від Claude" className="mt-4">
+      <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-dim">
+        підбірки від Claude
+      </p>
+      <div className="row-scroll mt-1.5 flex gap-2 overflow-x-auto pb-1">
+        {picks.map((p) => (
+          <Link
+            key={p.id}
+            to={`/picks/${p.id}`}
+            className="shrink-0 rounded-2xl border border-accent/40 bg-accent/5 px-3 py-2 text-sm hover:border-accent"
+          >
+            {p.title}
+            <span className="ml-1.5 font-mono text-[11px] text-dim">
+              {p.items.length}
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function LibraryPage() {
-  const { items } = useAppState();
+  const { items, uid } = useAppState();
   const [params, setParams] = useSearchParams();
   const filters = filtersFromParams(params);
   const { meta, loading } = useLibraryMeta(items);
@@ -123,6 +151,8 @@ export function LibraryPage() {
           </button>
         ))}
       </div>
+
+      <AssistantPicks uid={uid} />
 
       <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <select

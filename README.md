@@ -11,7 +11,7 @@
 | Сайт (React + Vite, PWA)    | `src/`, `public/`                                | GitHub Pages, `.github/workflows/pages.yml`         |
 | Сервер (Cloudflare Worker)  | `worker/`                                        | `.github/workflows/worker.yml`                      |
 | Android TV                  | `android-tv/` ([README](android-tv/README.md))   | GitHub Releases, `.github/workflows/android-tv.yml` |
-| Правила Firestore           | `firestore.rules`                                | вручну, див. нижче                                  |
+| Правила Firestore           | `firestore.rules`                                | `.github/workflows/pages.yml` (job `rules`)         |
 | Логотип                     | `tools/brand/` ([README](tools/brand/README.md)) | генератор                                           |
 
 ## Запуск
@@ -53,7 +53,7 @@ npm run test:e2e    # Playwright на емуляторах Auth/Firestore
 - Старі локальні дані не переносяться в хмару автоматично: чиї вони — невідомо. Стара полиця фільмів `umbra.library` не використовується; ігри старої версії (`umbra.gamesLibrary`) переносяться в акаунт лише кнопкою в «Профіль та налаштування».
 - Резервна копія («Профіль та налаштування» → «Резервна копія»): один JSON із фільмами, серіалами та іграми. Імпорт перевіряє кожен запис, додає та оновлює, не вилучає решту; записує пакетами по 100, після збою його можна повторити. Старі копії без ігор також підтримуються.
 
-Firebase web-конфігурація публічна; захист — у `firestore.rules`: тільки власник і тільки валідні поля. **CI правила не публікує** — після їхньої зміни:
+Firebase web-конфігурація публічна; захист — у `firestore.rules`: тільки власник і тільки валідні поля. Після кожного мерджу в `main` CI перевіряє правила на емуляторі й публікує їх (job `rules` у `pages.yml`, сервісний акаунт із секрету `FIREBASE_SERVICE_ACCOUNT`; йому потрібна роль «Firebase Rules Admin»). Вручну, якщо треба:
 
 ```sh
 npx firebase deploy --only firestore:rules --project umbra-18ba8

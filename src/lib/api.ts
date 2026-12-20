@@ -19,6 +19,7 @@ export type ApiHealth = {
     | "steam"
     | "ai"
     | "mdblist"
+    | "mcp"
     | "torrents",
     boolean
   >;
@@ -450,6 +451,29 @@ export const mdbScores = (type: "movie" | "tv", ids: number[]) =>
 export const mdbTopLists = () => call<MdbListInfo[]>("/mdblist/lists/top");
 export const mdbList = (id: number, page = 1) =>
   call<MdbListPage>(`/mdblist/list/${id}?page=${page}`);
+
+// ---- Connecting an AI assistant (worker/src/mcpAuth.ts) ----
+
+/** The address to paste into Claude as a custom connector. */
+export const mcpAddress = () => (apiUrl() ? `${apiUrl()}/mcp` : "");
+
+export type ConnectRequest = {
+  client: string;
+  host: string;
+  expiresAt: number;
+};
+
+export const connectRequest = (r: string) =>
+  call<ConnectRequest>(`/oauth/request?r=${encodeURIComponent(r)}`);
+
+export async function connectAnswer(r: string, allow: boolean) {
+  const auth = await signedInHeaders();
+  return call<{ redirect: string }>("/oauth/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...auth.headers },
+    body: JSON.stringify({ r, allow }),
+  });
+}
 
 // ---- Releases on the trackers (worker/src/torrents.ts), own account only ----
 

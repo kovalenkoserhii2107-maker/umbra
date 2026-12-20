@@ -7,6 +7,7 @@ import { useAppState } from "../state";
 import { APP_VERSION } from "../version";
 import { plural } from "../lib/format";
 import { SteamPanel } from "../components/GameCollection";
+import { AssistantsCard } from "../components/AssistantsCard";
 import {
   importGames,
   localGamesCount,
@@ -118,7 +119,9 @@ export function SettingsPage() {
         <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-accent">
           налаштування
         </p>
-        <h1 className="mt-1 text-3xl tracking-tight">Профіль та налаштування</h1>
+        <h1 className="mt-1 text-3xl tracking-tight">
+          Профіль та налаштування
+        </h1>
       </div>
 
       {message || error ? (
@@ -152,8 +155,7 @@ export function SettingsPage() {
           </div>
           {sync === "pending" || sync === "offline" ? (
             <p className="mt-3 text-xs text-mute">
-              Незбережені зміни надішлються в хмару після підключення до
-              мережі.
+              Незбережені зміни надішлються в хмару після підключення до мережі.
             </p>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
@@ -264,8 +266,8 @@ export function SettingsPage() {
               className={isTv ? "mt-3" : "mt-5 border-t border-hairline pt-4"}
             >
               <p className="text-sm text-mute">
-                На цьому пристрої залишилися ігри зі старої версії: {localGames}.
-                Якщо вони твої, перенеси їх в акаунт.
+                На цьому пристрої залишилися ігри зі старої версії: {localGames}
+                . Якщо вони твої, перенеси їх в акаунт.
               </p>
               <button
                 disabled={busy}
@@ -283,6 +285,8 @@ export function SettingsPage() {
           ) : null}
         </Card>
       ) : null}
+
+      {!isTv && account ? <AssistantsCard uid={account.sub} /> : null}
 
       {isTv ? null : (
         <Card title="Телевізор">

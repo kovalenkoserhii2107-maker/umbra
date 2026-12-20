@@ -22,7 +22,7 @@ import { idToken, onBeforeSignOut, useAuth } from "../lib/auth";
 import { exitTvApp, onTvEvent, setTvRootBack, tvBridge } from "../lib/tvMode";
 import { useTvScreenFocus } from "../components/TvFocus";
 import { TABS, Tabs } from "./ui";
-import { TvCollection, TvHome, TvPerson } from "./screens";
+import { TvCollection, TvHome, TvPerson, TvPicks } from "./screens";
 import { TvTitle } from "./TvTitle";
 import { TvTonight } from "./TvTonight";
 import { TvSearch } from "./TvSearch";
@@ -206,6 +206,7 @@ function TvRoutes() {
         <Route path="/" element={<TvHome />} />
         <Route path="/library" element={<TvCollection />} />
         <Route path="/title/:type/:id" element={<TvTitle />} />
+        <Route path="/picks/:id" element={<TvPicks />} />
         <Route path="/person/:id" element={<TvPerson />} />
         <Route path="/search" element={<TvSearch />} />
         <Route path="/tonight" element={<TvTonight />} />

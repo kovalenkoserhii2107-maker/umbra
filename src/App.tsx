@@ -78,6 +78,12 @@ const TonightPage = lazy(() =>
 const TvLinkPage = lazy(() =>
   import("./pages/TvLink").then((m) => ({ default: m.TvLinkPage })),
 );
+const PicksPage = lazy(() =>
+  import("./pages/Picks").then((m) => ({ default: m.PicksPage })),
+);
+const ConnectPage = lazy(() =>
+  import("./pages/Connect").then((m) => ({ default: m.ConnectPage })),
+);
 const TitlePage = lazy(() =>
   import("./pages/Title").then((m) => ({ default: m.TitlePage })),
 );
@@ -157,6 +163,8 @@ export default function App() {
         <Route path="/cabinet" element={<Navigate replace to="/settings" />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/tv-link" element={<TvLinkPage />} />
+        <Route path="/connect" element={<ConnectPage />} />
+        <Route path="/picks/:id" element={<PicksPage />} />
         <Route path="/title/:type/:id" element={<TitlePage />} />
         <Route path="/person/:id" element={<PersonPage />} />
         <Route

@@ -89,6 +89,7 @@ describe("umbra-api", () => {
         steam: true,
         ai: false,
         mdblist: false,
+        mcp: false,
         torrents: false,
       },
     });

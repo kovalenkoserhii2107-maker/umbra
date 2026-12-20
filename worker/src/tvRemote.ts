@@ -1,6 +1,6 @@
 import type { Deps } from "./env";
-import { ApiError, bump, cached } from "./http";
-import { parseServiceAccount, signJwt } from "./customToken";
+import { ApiError, bump } from "./http";
+import { googleToken } from "./google";
 
 /**
  * «На телевізорі в Lampa»: the phone asks, the TV of the same account opens
@@ -115,37 +115,9 @@ export async function listDevices(deps: Deps, uid: string) {
 
 // ---- Google: an access token of the service account, FCM ----
 
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
-
-async function accessToken(deps: Deps) {
-  const account = parseServiceAccount(deps.env.FIREBASE_SERVICE_ACCOUNT);
-  const { body } = await cached(deps, "google/fcm-token", 3000, async () => {
-    const iat = Math.floor(deps.now() / 1000);
-    const assertion = await signJwt(account, {
-      iss: account.client_email,
-      scope: FCM_SCOPE,
-      aud: TOKEN_URL,
-      iat,
-      exp: iat + 3600,
-    });
-    const r = await deps.fetch(TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        assertion,
-      }),
-    });
-    const data = (await r.json().catch(() => null)) as {
-      access_token?: string;
-    } | null;
-    if (!r.ok || !data?.access_token)
-      throw new ApiError(502, "push_auth", "Cannot sign in to Google push");
-    return data.access_token;
-  });
-  return body;
-}
+const accessToken = (deps: Deps) =>
+  googleToken(deps, FCM_SCOPE, "google/fcm-token");
 
 /** "sent", or "gone" when the TV dropped this token (the app was removed). */
 async function push(
@@ -178,25 +150,60 @@ async function push(
   throw new ApiError(502, "push_failed", `Push failed: ${r.status}`);
 }
 
-/** POST /tv/open — the phone asks the account's TVs to open a title in Lampa. */
+/** POST /tv/open — the account's TVs open a title in Lampa (the phone's button). */
 export async function openOnTv(deps: Deps, uid: string, body: unknown) {
   const b = (body ?? {}) as Record<string, unknown>;
   const type = b.type === "movie" || b.type === "tv" ? b.type : null;
   const id = typeof b.id === "number" && Number.isInteger(b.id) ? b.id : 0;
   if (!type || id <= 0 || id > 9_999_999_999)
     throw new ApiError(400, "bad_title", "type and id are required");
+  if (b.app === "umbra")
+    return sendToTvs(
+      deps,
+      uid,
+      { action: "umbra", route: `/title/${type}/${id}` },
+      false,
+    );
+  return sendToTvs(
+    deps,
+    uid,
+    { action: "lampa", type, id: String(id) },
+    true,
+    typeof b.device === "string" ? b.device : undefined,
+  );
+}
 
+/** A screen of Umbra on the account's TVs: a title card or a selection. */
+export const ROUTE =
+  /^\/(title\/(movie|tv)\/\d{1,10}|picks\/[A-Za-z0-9_-]{6,40})$/;
+
+export function openRouteOnTv(deps: Deps, uid: string, route: string) {
+  if (!ROUTE.test(route))
+    throw new ApiError(400, "bad_route", "Unknown screen");
+  return sendToTvs(deps, uid, { action: "umbra", route }, false);
+}
+
+async function sendToTvs(
+  deps: Deps,
+  uid: string,
+  data: Record<string, string>,
+  needLampa: boolean,
+  device?: string,
+) {
   const devices = (await store(deps)(uid).run({ op: "list" })).filter(
-    (d) => d.lampa && (typeof b.device !== "string" || d.id === b.device),
+    (d) => (!needLampa || d.lampa) && (!device || d.id === device),
   );
   if (!devices.length)
-    throw new ApiError(404, "no_tv", "No TV with Lampa on this account");
+    throw new ApiError(
+      404,
+      "no_tv",
+      needLampa ? "No TV with Lampa on this account" : "No TV on this account",
+    );
 
   const day = new Date(deps.now()).toISOString().slice(0, 10);
   if (!(await bump(deps, `tv/open/${day}/${uid}`, 200)))
     throw new ApiError(429, "tv_limit", "Too many today");
 
-  const data = { action: "lampa", type, id: String(id) };
   let sent = 0;
   let lastError: unknown = null;
   for (const d of devices) {

@@ -176,6 +176,7 @@ function setup() {
     },
   });
   const pushes: any[] = [];
+  const counter = { fetches: 0 };
   const pending: Promise<unknown>[] = [];
   const deps: Deps = {
     env: {
@@ -190,6 +191,7 @@ function setup() {
     now: () => NOW,
     waitUntil: (task) => pending.push(task),
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      counter.fetches++;
       const url = String(input);
       if (url.includes("securetoken@system.gserviceaccount.com"))
         return Response.json({
@@ -249,6 +251,15 @@ function setup() {
               name: "Нова",
             },
           });
+        const any = u.pathname.match(/^\/3\/movie\/(5\d{3})$/);
+        if (any)
+          return Response.json({
+            id: Number(any[1]),
+            title: `Фільм ${any[1]}`,
+            genres: [{ name: Number(any[1]) % 2 ? "драма" : "комедія" }],
+            keywords: { keywords: [{ name: "friendship" }] },
+            credits: { crew: [] },
+          });
         if (u.pathname === "/3/movie/777")
           return Response.json({
             id: 777,
@@ -275,7 +286,7 @@ function setup() {
     await Promise.all(pending);
     return r;
   };
-  return { store, send, pushes, accounts };
+  return { store, send, pushes, accounts, counter };
 }
 
 const verifier = "v".repeat(43) + "erifier-of-the-test";
@@ -834,6 +845,41 @@ describe("Umbra MCP server and its sign-in", () => {
       route: `/picks/${id}`,
     });
     expect((await tool(t, a, "delete_picks", { id })).data.deleted).toBe(true);
+  });
+
+  it("reads the taste of a big collection within the Worker's limit of outside calls", async () => {
+    const t = setup();
+    const { tokens } = await connect(t);
+    for (let i = 0; i < 200; i++)
+      t.store.docs.set(`users/user-1/library/movie-${5000 + i}`, {
+        fields: {
+          id: { integerValue: String(5000 + i) },
+          type: { stringValue: "movie" },
+          title: { stringValue: `Фільм ${5000 + i}` },
+          year: { stringValue: "2019" },
+          status: { stringValue: "watched" },
+          rating:
+            i % 3 ? { integerValue: String(5 + (i % 6)) } : { nullValue: null },
+          note: { stringValue: "" },
+          updatedAt: { timestampValue: new Date(NOW - i * 1000).toISOString() },
+        },
+        updateTime: "t0",
+      });
+    let analyzed = 0;
+    for (let round = 0; round < 3; round++) {
+      t.counter.fetches = 0;
+      const r = await tool(t, tokens.access_token, "get_taste_summary");
+      expect(r.error).toBeFalsy();
+      expect(t.counter.fetches).toBeLessThan(40);
+      expect(r.data.content_profile.analyzed_titles).toBeGreaterThan(analyzed);
+      analyzed = r.data.content_profile.analyzed_titles;
+    }
+    expect(analyzed).toBe(24);
+    t.counter.fetches = 0;
+    expect(
+      (await tool(t, tokens.access_token, "get_updates")).error,
+    ).toBeFalsy();
+    expect(t.counter.fetches).toBeLessThan(40);
   });
 
   it("stops working once the person disconnects it in Umbra", async () => {

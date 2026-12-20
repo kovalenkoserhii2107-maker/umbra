@@ -37,9 +37,37 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: dist
-  deploy:
+  # Firestore rules go out before the site that relies on them. They are
+  # checked on the emulator in «check»; a failed publish never holds the site.
+  rules:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Publish Firestore rules
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT is not a repository secret: the rules were not published."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/firebase-service-account.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"
+          GOOGLE_APPLICATION_CREDENTIALS="$key" npx firebase deploy \
+            --only firestore:rules --project umbra-18ba8 --non-interactive
+          rm -f "$key"
+  deploy:
+    if: >-
+      always() && needs.check.result == 'success' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [check, rules]
     permissions:
       pages: write
       id-token: write

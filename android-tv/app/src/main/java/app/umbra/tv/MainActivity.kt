@@ -3,6 +3,7 @@ package app.umbra.tv
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -82,8 +83,19 @@ class MainActivity : Activity() {
         Remote.onToken = { runOnUiThread { emit("remote", JSONObject().put("state", "token").put("text", "")) } }
         Remote.start()
 
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(site.toString())
+        val route = routeOf(intent)
+        if (route != null) web.loadUrl(site.buildUpon().fragment(route).build().toString())
+        else if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(site.toString())
         web.requestFocus()
+    }
+
+    /** A screen sent from the phone or the assistant: a title card or a selection. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val route = routeOf(intent) ?: return
+        if (isTrustedPage) web.evaluateJavascript("location.hash = ${JSONObject.quote("#$route")}", null)
+        else web.loadUrl(site.buildUpon().fragment(route).build().toString())
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -234,8 +246,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private companion object {
+    companion object {
         const val EXTRA_URL = "url"
+
+        /** The screen to open, e.g. "/title/movie/603" or "/picks/abc123". */
+        const val EXTRA_ROUTE = "route"
+        private val ROUTE = Regex("^/(title/(movie|tv)/\\d{1,10}|picks/[A-Za-z0-9_-]{6,40})$")
+
+        fun routeOf(intent: Intent?): String? =
+            intent?.getStringExtra(EXTRA_ROUTE)?.takeIf { ROUTE.matches(it) }
 
         /** site — сайт сам обробив «Назад» (закрив вікно/клавіатуру), history — крок назад, none — нікуди. */
         const val BACK_SCRIPT = """(function(){try{

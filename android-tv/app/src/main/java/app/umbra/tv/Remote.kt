@@ -65,16 +65,22 @@ class PushService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
-        if (data["action"] != "lampa") return
-        // Тільки тип і номер: чуже посилання так не передати.
-        val type = data["type"]?.takeIf { it == "movie" || it == "tv" } ?: return
-        val id = data["id"]?.takeIf { ID.matches(it) } ?: return
-        startActivity(
-            Intent(this, RemoteOpenActivity::class.java)
-                .putExtra(RemoteOpenActivity.EXTRA_TYPE, type)
-                .putExtra(RemoteOpenActivity.EXTRA_ID, id)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        val intent = Intent(this, RemoteOpenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        when (data["action"]) {
+            // Тільки тип і номер: чуже посилання так не передати.
+            "lampa" -> {
+                val type = data["type"]?.takeIf { it == "movie" || it == "tv" } ?: return
+                val id = data["id"]?.takeIf { ID.matches(it) } ?: return
+                intent.putExtra(RemoteOpenActivity.EXTRA_TYPE, type).putExtra(RemoteOpenActivity.EXTRA_ID, id)
+            }
+            // Екран самої Umbra (картка чи добірка від асистента); адресу перевіряє MainActivity.
+            "umbra" -> {
+                val route = data["route"] ?: return
+                intent.putExtra(MainActivity.EXTRA_ROUTE, route)
+            }
+            else -> return
+        }
+        startActivity(intent)
     }
 
     private companion object {
@@ -84,7 +90,7 @@ class PushService : FirebaseMessagingService() {
 
 /**
  * Будить екран (своє вікно з turnScreenOn — wake lock телевізор не будить)
- * і, коли він увімкнувся, відкриває картку в Lampa.
+ * і, коли він увімкнувся, відкриває картку в Lampa або екран Umbra.
  */
 class RemoteOpenActivity : Activity() {
 
@@ -102,9 +108,10 @@ class RemoteOpenActivity : Activity() {
                     WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
             )
         }
+        val route = MainActivity.routeOf(intent)
         val type = intent.getStringExtra(EXTRA_TYPE)
         val id = intent.getStringExtra(EXTRA_ID)
-        if (type == null || id == null) return finish()
+        if (route == null && (type == null || id == null)) return finish()
         val power = getSystemService(PowerManager::class.java)
         val started = System.currentTimeMillis()
         fun open() {
@@ -113,7 +120,13 @@ class RemoteOpenActivity : Activity() {
                 main.postDelayed(::open, 200)
                 return
             }
-            if (!ExternalLinks.open(this, Remote.lampaLink(type, id)))
+            if (route != null) {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_ROUTE, route)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            } else if (!ExternalLinks.open(this, Remote.lampaLink(type!!, id!!)))
                 Toast.makeText(this, R.string.no_lampa, Toast.LENGTH_LONG).show()
             finish()
         }

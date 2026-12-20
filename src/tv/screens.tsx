@@ -14,6 +14,7 @@ import {
 } from "../lib/spotlight";
 import { loadShelf, shelfOrder, SHELVES } from "../lib/shelves";
 import { loadMdbList, mdbShelfLists } from "../lib/mdblist";
+import { isFresh, picksAsItems, useAllPicks, usePicks } from "../lib/picks";
 import { localIso } from "../lib/releases";
 import {
   continueWatching,
@@ -73,6 +74,9 @@ export function TvHome() {
     .map((x) => `${x.type}-${x.id}`)
     .join();
   const [memory] = useState(spotlightMemory.read);
+  const sent = useAllPicks(uid, 1);
+  const latestPicks =
+    sent?.find((p) => isFresh(p, 7) && p.items.length) ?? null;
   const watchingItems = items.filter(
     (x) => x.type === "tv" && x.status === "watching",
   );
@@ -189,6 +193,16 @@ export function TvHome() {
   // Rows are rebuilt only when their data changes: posters skip re-rendering.
   const rows: CardRow[] = useMemo(() => {
     const built: CardRow[] = [
+      // The latest selection an assistant sent opens the screen while fresh.
+      ...(latestPicks
+        ? [
+            {
+              key: `picks-${latestPicks.id}`,
+              title: `Від ${latestPicks.from}: «${latestPicks.title}»`,
+              cards: cardsOf(picksAsItems(latestPicks)),
+            },
+          ]
+        : []),
       {
         key: "for-you",
         title: items.some(
@@ -240,6 +254,7 @@ export function TvHome() {
   }, [
     topSettled,
     items,
+    latestPicks,
     picks,
     shows.data,
     trending.data,
@@ -527,6 +542,41 @@ export function TvPerson() {
       empty={
         person.error ? "Не вдалося завантажити фільмографію." : "Завантажую…"
       }
+    />
+  );
+}
+
+/** «Від Claude» on the TV: a selection an assistant sent, the reason in the hero. */
+export function TvPicks() {
+  const { id = "" } = useParams();
+  const { uid } = useAppState();
+  const picks = usePicks(uid, id);
+  const rows: CardRow[] = useMemo(
+    () =>
+      picks
+        ? [
+            {
+              key: "picks",
+              title: picks.title,
+              cards: cardsOf(picksAsItems(picks)),
+            },
+          ]
+        : [],
+    [picks],
+  );
+  return (
+    <RowsScreen
+      tab={null}
+      rows={rows}
+      heading={
+        picks ? (
+          <p className="mb-3 font-mono text-[12px] uppercase tracking-[0.16em] text-accent">
+            від {picks.from}
+            {picks.note ? ` · ${picks.note}` : ""}
+          </p>
+        ) : null
+      }
+      empty={picks === null ? "Цієї добірки вже немає." : "Завантажую…"}
     />
   );
 }

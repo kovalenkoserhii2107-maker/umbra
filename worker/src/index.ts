@@ -15,6 +15,16 @@ import { gamePassList } from "./gamepass";
 import { country, currentDeals, gamePrices } from "./itad";
 import { openCritic } from "./opencritic";
 import { batchScores, listItems, titleScores, topLists } from "./mdblist";
+import { mcp } from "./mcp";
+import {
+  approve,
+  authorizationServer,
+  authorize,
+  describeRequest,
+  protectedResource,
+  register,
+  token,
+} from "./mcpAuth";
 import { INVITE_UID, inviteResponse, shareResponse } from "./share";
 import { verifySteamLogin } from "./steam";
 import { steamApp } from "./steamStore";
@@ -66,6 +76,7 @@ function health(env: Env) {
       steam: Boolean(env.STEAM_API_KEY),
       ai: Boolean(env.ANTHROPIC_API_KEY),
       mdblist: Boolean(env.MDBLIST_API_KEY),
+      mcp: Boolean(env.FIREBASE_SERVICE_ACCOUNT && env.TMDB_KEY),
     },
   };
 }
@@ -105,6 +116,63 @@ async function mintToken(deps: Deps, uid: string) {
   }
   const account = parseServiceAccount(deps.env.FIREBASE_SERVICE_ACCOUNT);
   return customToken(account, uid, deps.now(), claims);
+}
+
+/**
+ * The MCP server and its OAuth sign-in (mcp.ts, mcpAuth.ts): called by AI
+ * assistants' servers, with no Origin; open to any caller, as OAuth needs.
+ */
+async function assistantRoute(
+  request: Request,
+  deps: Deps,
+  url: URL,
+): Promise<Response | null> {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const open = { "Access-Control-Allow-Origin": "*" };
+  const get = request.method === "GET" || request.method === "HEAD";
+  let response: Response | null = null;
+  try {
+    if (get && /^\/\.well-known\/oauth-protected-resource(\/mcp)?$/.test(path))
+      response = json(protectedResource(url.origin));
+    else if (
+      get &&
+      /^\/\.well-known\/(oauth-authorization-server|openid-configuration)$/.test(
+        path,
+      )
+    )
+      response = json(authorizationServer(url.origin));
+    else if (path === "/oauth/register" && request.method === "POST")
+      response = await register(deps, request);
+    else if (path === "/oauth/authorize" && get)
+      response = await authorize(deps, url);
+    else if (path === "/oauth/token" && request.method === "POST")
+      response = await token(deps, request);
+    else if (path === "/mcp") response = await mcp(deps, request, url.origin);
+    else if (
+      request.method === "OPTIONS" &&
+      (path === "/mcp" ||
+        path.startsWith("/oauth/") ||
+        path.startsWith("/.well-known/"))
+    )
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...open,
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers":
+            "Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id",
+        },
+      });
+  } catch (error) {
+    response = errorResponse(error);
+  }
+  if (!response) return null;
+  // A redirect is immutable in Workers; everything else gets the open CORS header.
+  if (response.status >= 300 && response.status < 400) return response;
+  const out = new Response(response.body, response);
+  for (const [k, v] of Object.entries(open)) out.headers.set(k, v);
+  out.headers.set("Access-Control-Expose-Headers", "WWW-Authenticate");
+  return out;
 }
 
 /** A JSON body as it is, cached by browsers for `maxAge` seconds. */
@@ -147,6 +215,15 @@ async function route(
     const ids = Array.isArray(body?.ids) ? body.ids.map(Number) : [];
     if (!ids.length) throw new ApiError(400, "bad_ids", "ids are required");
     return json(await batchScores(deps, type, ids));
+  }
+  // Connecting an AI assistant: the consent screen on the Umbra site.
+  if (path === "/oauth/request" && request.method === "GET")
+    return json(await describeRequest(deps, url.searchParams.get("r")));
+  if (path === "/oauth/approve" && request.method === "POST") {
+    const user = await signedIn(request, deps);
+    return json(
+      await approve(deps, user.uid, await request.json().catch(() => null)),
+    );
   }
   if (path === "/mdblist/lists/top" && request.method === "GET")
     return jsonText(await topLists(deps), 3600);
@@ -451,6 +528,10 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       url.toString(),
       url.searchParams.get("t") || "",
     );
+
+  // AI assistants (Claude) connect from their own servers, without a site.
+  const connector = await assistantRoute(request, deps, url);
+  if (connector) return connector;
 
   // Only the health check answers other sites, so keys cannot be used from elsewhere.
   const isHealth = url.pathname.replace(/\/+$/, "") === "/health";

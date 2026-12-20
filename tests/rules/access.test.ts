@@ -260,3 +260,44 @@ it("keeps games and the Steam link private to the owner and validated", async ()
   await assertFails(setDoc(doc(db, "users/A/links/xbox"), steam));
   await assertFails(getDoc(doc(other, "users/A/links/steam")));
 });
+
+it("lets only the owner see and disconnect AI assistants, never create them", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "users/A/connections/c1"), {
+      client: "Claude",
+      host: "claude.ai",
+      code: "",
+      refresh: "secret-jti",
+    });
+  });
+  const mine = env.authenticatedContext("A").firestore();
+  const other = env.authenticatedContext("B").firestore();
+  await assertSucceeds(getDocs(collection(mine, "users/A/connections")));
+  await assertFails(getDocs(collection(other, "users/A/connections")));
+  // Nobody can forge a connection or its refresh token from the app.
+  await assertFails(
+    setDoc(doc(mine, "users/A/connections/c2"), { client: "x", refresh: "y" }),
+  );
+  await assertFails(
+    updateDoc(doc(mine, "users/A/connections/c1"), { refresh: "z" }),
+  );
+  await assertFails(deleteDoc(doc(other, "users/A/connections/c1")));
+  await assertSucceeds(deleteDoc(doc(mine, "users/A/connections/c1")));
+});
+
+it("keeps assistants' selections private to the owner and read-only", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "users/A/picks/p1"), {
+      title: "Вечір",
+      items: [],
+    });
+  });
+  const mine = env.authenticatedContext("A").firestore();
+  const other = env.authenticatedContext("B").firestore();
+  await assertSucceeds(getDoc(doc(mine, "users/A/picks/p1")));
+  await assertFails(getDoc(doc(other, "users/A/picks/p1")));
+  await assertFails(
+    setDoc(doc(mine, "users/A/picks/p2"), { title: "x", items: [] }),
+  );
+  await assertSucceeds(deleteDoc(doc(mine, "users/A/picks/p1")));
+});

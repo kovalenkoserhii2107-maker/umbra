@@ -23,6 +23,7 @@ import {
 } from "../lib/spotlight";
 import { shelfOrder } from "../lib/shelves";
 import { mdbShelfLists } from "../lib/mdblist";
+import { isFresh, picksAsItems, useAllPicks } from "../lib/picks";
 import { loadFeedPage, FEEDS, type FeedId } from "../lib/feeds";
 import { useAppState, type LibraryItem } from "../state";
 import { isTv } from "../lib/tvMode";
@@ -482,6 +483,10 @@ export function HomePage() {
   );
   const airing = useAsync(() => loadFeedPage("airing", 1), [], "home:airing");
   const mdbLists = useAsync(() => mdbShelfLists(), [], "home:mdb-lists");
+  // The latest selection an assistant sent, while it is fresh.
+  const allPicks = useAllPicks(uid, 1);
+  const latestPicks =
+    allPicks?.find((p) => isFresh(p) && p.items.length) ?? null;
 
   // Personal shelf enrichments (cached across reloads in localStorage).
   const watchingShows = useAsync(
@@ -615,6 +620,14 @@ export function HomePage() {
         <Featured spotlight={spotlight} />
       ) : spotlightPending ? (
         <FeaturedPlaceholder />
+      ) : null}
+      {latestPicks ? (
+        <Row
+          title={`Від ${latestPicks.from}: «${latestPicks.title}»`}
+          items={picksAsItems(latestPicks)}
+          animate={animate}
+          to={`/picks/${latestPicks.id}`}
+        />
       ) : null}
       <TonightEntry />
       <WatchlistReleases list={releaseList} animate={animate} />

@@ -6,6 +6,8 @@ import { profileUrl } from "../lib/catalog";
 import { plural, runtimeLabel, yearOf } from "../lib/format";
 import { fetchCriticScores, fetchImdbRating } from "../lib/ratings";
 import { fetchMdbScores, mdbTiles } from "../lib/mdblist";
+import { qualityLabel } from "../lib/torrents";
+import { useReleases } from "../components/Releases";
 import { fetchOmdbInfo } from "../lib/omdb";
 import {
   awardsLabel,
@@ -138,6 +140,11 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
   const imdb = useAsync(() => fetchImdbRating(imdbId), [imdbId]);
   const critics = useAsync(() => fetchCriticScores(imdbId), [imdbId]);
   const mdb = useAsync(() => fetchMdbScores(media, item.id), [media, item.id]);
+  const releases = useReleases(media, item.id, {
+    title,
+    original: original || title,
+    year: Number(year) || null,
+  });
   const omdb = useAsync(
     () => (imdbId ? fetchOmdbInfo(imdbId) : Promise.resolve(null)),
     [imdbId],
@@ -500,6 +507,21 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
   );
   const stars = (item.credits?.cast ?? []).slice(0, 3).map((c) => c.name);
   const awards = awardsLabel(omdb.data?.awards);
+  const releaseLine =
+    releases.status === "ready" && releases.data.count
+      ? [
+          releases.data.camOnly
+            ? "лише екранки"
+            : releases.data.best
+              ? `до ${qualityLabel(releases.data.best)}`
+              : null,
+          releases.data.dv ? "Dolby Vision" : releases.data.hdr ? "HDR" : null,
+          releases.data.voices.slice(0, 3).join(", ") || null,
+          `▲ ${releases.data.maxSeeders}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null;
   const friendList = [...(friendRows.data ?? [])].sort(byInterest).slice(0, 4);
 
   // Buttons and the rating keep the description in view; rows below take
@@ -575,6 +597,11 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
             {awards ? (
               <p className="mt-1.5 line-clamp-1 text-[13px] text-white/75">
                 <span className="text-[#f5c518]">★</span> {awards}
+              </p>
+            ) : null}
+            {releaseLine ? (
+              <p className="mt-1.5 line-clamp-1 text-[13px] text-white/75">
+                <span className="text-ok">⬇</span> Роздачі: {releaseLine}
               </p>
             ) : null}
             {mine ? (

@@ -63,6 +63,7 @@ import { dateLabel, runtimeLabel, yearOf } from "../lib/format";
 import { byCatalogRank } from "../lib/rank";
 import { localIso } from "../lib/releases";
 import { fetchMdbScores, mdbTiles } from "../lib/mdblist";
+import { Releases } from "../components/Releases";
 import type { MdbScores } from "../lib/api";
 import { useAppState } from "../state";
 import { progressOf, type Episode } from "../lib/tracking";
@@ -470,6 +471,13 @@ export function TitlePage() {
       ) : null}
 
       <WatchOptions region={region} regionCode={settings.region} />
+      <Releases
+        type={media}
+        id={item.id}
+        title={title}
+        original={original || title}
+        year={Number(year) || null}
+      />
       <Videos videos={sortedVideos(item.videos?.results)} />
       <Gallery item={item} />
 

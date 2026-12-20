@@ -22,6 +22,14 @@ export type Env = {
   MDBLIST_API_KEY?: string;
   /** Calls to MDBList per day; 900 when not set. */
   MDBLIST_DAILY_LIMIT?: string;
+  /** A Jackett-compatible parser (Jackett, Jacred), https://… */
+  JACKETT_URL?: string;
+  /** Its key, when it asks for one. */
+  JACKETT_API_KEY?: string;
+  /** Comma-separated emails that see releases; empty — nobody. */
+  TORRENT_USERS?: string;
+  /** Parser searches per day; 300 when not set. */
+  TORRENTS_DAILY_LIMIT?: string;
   /** Firebase project whose sign-in tokens are accepted. */
   FIREBASE_PROJECT_ID?: string;
   /** AI requests per person and in total per day. */

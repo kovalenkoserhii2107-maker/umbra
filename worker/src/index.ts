@@ -15,6 +15,7 @@ import { gamePassList } from "./gamepass";
 import { country, currentDeals, gamePrices } from "./itad";
 import { openCritic } from "./opencritic";
 import { batchScores, listItems, titleScores, topLists } from "./mdblist";
+import { torrentsFor } from "./torrents";
 import { INVITE_UID, inviteResponse, shareResponse } from "./share";
 import { verifySteamLogin } from "./steam";
 import { steamApp } from "./steamStore";
@@ -66,6 +67,7 @@ function health(env: Env) {
       steam: Boolean(env.STEAM_API_KEY),
       ai: Boolean(env.ANTHROPIC_API_KEY),
       mdblist: Boolean(env.MDBLIST_API_KEY),
+      torrents: Boolean(env.JACKETT_URL && env.TORRENT_USERS),
     },
   };
 }
@@ -147,6 +149,33 @@ async function route(
     const ids = Array.isArray(body?.ids) ? body.ids.map(Number) : [];
     if (!ids.length) throw new ApiError(400, "bad_ids", "ids are required");
     return json(await batchScores(deps, type, ids));
+  }
+  // Releases on the trackers: only for the accounts listed in TORRENT_USERS.
+  const torrents = path.match(/^\/torrents\/(movie|tv)\/(\d{1,10})$/);
+  if (torrents && request.method === "GET") {
+    const user = await signedIn(request, deps);
+    const allowed = (deps.env.TORRENT_USERS || "")
+      .split(",")
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean);
+    if (!user.email || !allowed.includes(user.email))
+      throw new ApiError(403, "torrents_private", "Not for this account");
+    const year = Number(url.searchParams.get("year")) || null;
+    return new Response(
+      await torrentsFor(deps, {
+        type: torrents[1] as "movie" | "tv",
+        id: Number(torrents[2]),
+        title: (url.searchParams.get("title") || "").slice(0, 200),
+        original: (url.searchParams.get("original") || "").slice(0, 200),
+        year: year && year > 1880 && year < 2100 ? year : null,
+      }),
+      {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "private, max-age=1800",
+        },
+      },
+    );
   }
   if (path === "/mdblist/lists/top" && request.method === "GET")
     return jsonText(await topLists(deps), 3600);

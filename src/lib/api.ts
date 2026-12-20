@@ -12,7 +12,14 @@ export function apiUrl() {
 export type ApiHealth = {
   ok: boolean;
   services: Record<
-    "igdb" | "twitch" | "itad" | "opencritic" | "steam" | "ai" | "mdblist",
+    | "igdb"
+    | "twitch"
+    | "itad"
+    | "opencritic"
+    | "steam"
+    | "ai"
+    | "mdblist"
+    | "torrents",
     boolean
   >;
 };
@@ -443,3 +450,55 @@ export const mdbScores = (type: "movie" | "tv", ids: number[]) =>
 export const mdbTopLists = () => call<MdbListInfo[]>("/mdblist/lists/top");
 export const mdbList = (id: number, page = 1) =>
   call<MdbListPage>(`/mdblist/list/${id}?page=${page}`);
+
+// ---- Releases on the trackers (worker/src/torrents.ts), own account only ----
+
+export type Release = {
+  title: string;
+  tracker: string;
+  size: number;
+  seeders: number;
+  peers: number;
+  date: string | null;
+  quality: number | null;
+  hdr: "dv" | "hdr" | null;
+  source:
+    | "remux"
+    | "bluray"
+    | "bdrip"
+    | "web-dl"
+    | "webrip"
+    | "hdtv"
+    | "dvd"
+    | "cam"
+    | null;
+  voices: string[];
+  subtitles: boolean;
+  audio: string[];
+};
+
+export type TorrentSummary = {
+  count: number;
+  best: number | null;
+  hdr: boolean;
+  dv: boolean;
+  camOnly: boolean;
+  maxSeeders: number;
+  voices: string[];
+  releases: Release[];
+};
+
+export const torrents = async (
+  type: "movie" | "tv",
+  id: number,
+  q: { title: string; original: string; year: number | null },
+) =>
+  call<TorrentSummary>(
+    `/torrents/${type}/${id}?${new URLSearchParams({
+      title: q.title,
+      original: q.original,
+      year: q.year ? String(q.year) : "",
+    })}`,
+    await signedInHeaders(),
+    25_000,
+  );

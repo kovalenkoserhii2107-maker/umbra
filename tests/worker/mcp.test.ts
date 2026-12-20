@@ -224,6 +224,9 @@ function setup() {
             ...movie(157336, "Інтерстеллар"),
             genres: [{ name: "фантастика" }],
             runtime: 169,
+            keywords: {
+              keywords: [{ name: "space" }, { name: "time travel" }],
+            },
             credits: {
               crew: [{ name: "Christopher Nolan", job: "Director" }],
               cast: [{ name: "Matthew McConaughey" }],
@@ -765,6 +768,72 @@ describe("Umbra MCP server and its sign-in", () => {
     expect(items[0].mapValue.fields.poster.stringValue).toBe(
       "https://image.tmdb.org/t/p/w342/p157336.jpg",
     );
+  });
+
+  it("learns what the rated titles are about and keeps selections apart from statuses", async () => {
+    const t = setup();
+    const { tokens } = await connect(t);
+    const a = tokens.access_token;
+    await tool(t, a, "add_to_library", {
+      type: "movie",
+      id: 157336,
+      rating: 9,
+    });
+    expect(t.store.plain("users/user-1/assistant/taste")).not.toBeNull();
+    const taste = await tool(t, a, "get_taste_summary");
+    expect(taste.data.content_profile).toMatchObject({
+      analyzed_titles: 1,
+      engaged_titles: 1,
+      your_average: 9,
+    });
+    const lib = await tool(t, a, "get_library");
+    expect(lib.data.items[0]).toMatchObject({
+      genres: ["фантастика"],
+      themes: ["space", "time travel"],
+      directors: ["Christopher Nolan"],
+    });
+
+    const sent = await tool(t, a, "send_picks", {
+      title: "Вечір",
+      items: [{ type: "movie", id: 157336, reason: "Нолан" }],
+    });
+    const id = sent.data.id;
+    // The selection is its own category: the entry keeps its status.
+    expect(t.store.plain("users/user-1/library/movie-157336")).toMatchObject({
+      status: "watched",
+    });
+    const updated = await tool(t, a, "update_picks", {
+      id,
+      title: "Вечір удвох",
+      add: [{ type: "tv", id: 1396, reason: "Серіал на вихідні" }],
+      remove: [{ type: "movie", id: 157336 }],
+    });
+    expect(updated.data).toMatchObject({ saved: true, titles: 1 });
+    const list = await tool(t, a, "list_picks");
+    expect(list.data.picks[0]).toMatchObject({
+      id,
+      title: "Вечір удвох",
+      titles: [{ type: "tv", id: 1396, reason: "Серіал на вихідні" }],
+    });
+    const phone = await tool(t, a, "open_picks", { id, where: "phone" });
+    expect(phone.data.link).toBe(`${SITE}/umbra/#/picks/${id}`);
+    t.accounts.set("user-1", [
+      {
+        id: "tv1",
+        token: "token-of-tv1-0123456789",
+        device: "BRAVIA",
+        lampa: false,
+        background: true,
+        updatedAt: NOW,
+      },
+    ]);
+    const tv = await tool(t, a, "open_picks", { id, where: "tv" });
+    expect(tv.data.opened).toBe(true);
+    expect(t.pushes.at(-1).message.data).toEqual({
+      action: "umbra",
+      route: `/picks/${id}`,
+    });
+    expect((await tool(t, a, "delete_picks", { id })).data.deleted).toBe(true);
   });
 
   it("stops working once the person disconnects it in Umbra", async () => {

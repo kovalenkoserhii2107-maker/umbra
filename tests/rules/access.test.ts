@@ -301,3 +301,18 @@ it("keeps assistants' selections private to the owner and read-only", async () =
   );
   await assertSucceeds(deleteDoc(doc(mine, "users/A/picks/p1")));
 });
+
+it("keeps the assistant's taste notes private and written by the worker only", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "users/A/assistant/taste"), {
+      titles: {},
+    });
+  });
+  const mine = env.authenticatedContext("A").firestore();
+  const other = env.authenticatedContext("B").firestore();
+  await assertSucceeds(getDoc(doc(mine, "users/A/assistant/taste")));
+  await assertFails(getDoc(doc(other, "users/A/assistant/taste")));
+  await assertFails(
+    setDoc(doc(mine, "users/A/assistant/taste"), { titles: { x: 1 } }),
+  );
+});

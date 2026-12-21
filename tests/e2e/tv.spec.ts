@@ -6,7 +6,9 @@ test.use({ viewport: { width: 960, height: 540 } });
 async function register(page: Page) {
   await page.goto("?tv=1#/login");
   // On TV the email form opens from the sign-in screen (Google and QR first).
-  await page.getByRole("button", { name: "Увійти за email та паролем" }).click();
+  await page
+    .getByRole("button", { name: "Увійти за email та паролем" })
+    .click();
   await page
     .getByRole("button", { name: "Немає акаунту — зареєструватися" })
     .click();
@@ -230,8 +232,9 @@ test("TV: remote types on the on-screen keyboard, opens the title, watches and g
   await expect(page.getByText("Дюна").first()).toBeVisible();
 
   // Off the right end of the keys to the results, then into the title.
+  // Pressed before the search is over, it gets there with the results.
   for (let i = 0; i < 7; i++) await press(page, "ArrowRight");
-  expect(await onScreen(page)).toContain("Дюна");
+  await expect.poll(() => onScreen(page)).toContain("Дюна");
   await press(page, "Enter");
   await expect(page).toHaveURL(/#\/title\/movie\/438631/);
 
@@ -369,6 +372,29 @@ test("TV: home rows, the title behind a poster, Back to it, the collection", asy
   expect(await exits()).toHaveLength(0);
   expect(await back()).toBe(true);
   expect(await exits()).toHaveLength(1);
+});
+
+test("TV: «down» pressed while the rows are still loading is not lost", async ({
+  page,
+  context,
+}) => {
+  await bridge(context);
+  await tmdb(context);
+  await register(page);
+  await expect.poll(() => onScreen(page)).toBe("Стрічка");
+  // The app opens again on a slow network.
+  await context.route("https://api.themoviedb.org/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await route.fallback();
+  });
+  await page.reload();
+  await expect.poll(() => onScreen(page)).toBe("Стрічка");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
+  await press(page, "ArrowDown");
+  await expect.poll(() => onScreen(page), { timeout: 10_000 }).toBe("Дюна");
+  await press(page, "ArrowRight");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Матриця");
+  await expect(page).toHaveURL(/#\/$/);
 });
 
 test("TV: voice search through the app", async ({ page, context }) => {

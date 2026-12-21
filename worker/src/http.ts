@@ -45,6 +45,11 @@ export function json(
 export function errorResponse(error: unknown) {
   if (error instanceof ApiError)
     return json({ error: error.code, message: error.message }, error.status);
+  // The person sees nothing of it, so the worker's log must.
+  console.error(
+    "Unexpected error:",
+    error instanceof Error ? (error.stack ?? error.message) : error,
+  );
   return json({ error: "internal", message: "Unexpected error" }, 500);
 }
 

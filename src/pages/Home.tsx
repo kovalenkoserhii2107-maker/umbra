@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Row,
@@ -444,7 +444,23 @@ export function HomePage() {
     .join();
   // What the spotlight showed before: read once, so it holds still this visit.
   const [memory] = useState(spotlightMemory.read);
-  const watchlistItems = items.filter((x) => x.status === "watchlist");
+  const watchlistItems = useMemo(
+    () => items.filter((x) => x.status === "watchlist"),
+    [items],
+  );
+  // The same objects between renders: posters skip re-rendering.
+  const watchlist = useMemo(
+    (): TmdbItem[] =>
+      watchlistItems.map((x) => ({
+        id: x.id,
+        title: x.type === "movie" ? x.title : undefined,
+        name: x.type === "tv" ? x.title : undefined,
+        poster_path: posterPathFromStored(x.poster),
+        media_type: x.type,
+        release_date: x.year,
+      })),
+    [watchlistItems],
+  );
   const watchlistKey = watchlistItems.map((x) => `${x.type}-${x.id}`).join();
   const showsKey = items
     .filter((x) => x.type === "tv" && x.status !== "watchlist")
@@ -487,6 +503,10 @@ export function HomePage() {
   const allPicks = useAllPicks(uid, 1);
   const latestPicks =
     allPicks?.find((p) => isFresh(p) && p.items.length) ?? null;
+  const pickItems = useMemo(
+    () => (latestPicks ? picksAsItems(latestPicks) : []),
+    [latestPicks],
+  );
 
   // Personal shelf enrichments (cached across reloads in localStorage).
   const watchingShows = useAsync(
@@ -577,16 +597,15 @@ export function HomePage() {
   }, [spotlightKey]);
 
   if (firstError && !theaters.data && !trending.data)
-    return <ErrorBox code={firstError} />;
-
-  const watchlist: TmdbItem[] = watchlistItems.map((x) => ({
-    id: x.id,
-    title: x.type === "movie" ? x.title : undefined,
-    name: x.type === "tv" ? x.title : undefined,
-    poster_path: posterPathFromStored(x.poster),
-    media_type: x.type,
-    release_date: x.year,
-  }));
+    return (
+      <ErrorBox
+        code={firstError}
+        onRetry={() => {
+          theaters.retry();
+          trending.retry();
+        }}
+      />
+    );
 
   const preview = (id: (typeof FEEDS)[number]["id"]) =>
     FEEDS.find((f) => f.id === id)!;
@@ -624,7 +643,7 @@ export function HomePage() {
       {latestPicks ? (
         <Row
           title={`Від ${latestPicks.from}: «${latestPicks.title}»`}
-          items={picksAsItems(latestPicks)}
+          items={pickItems}
           animate={animate}
           to={`/picks/${latestPicks.id}`}
         />

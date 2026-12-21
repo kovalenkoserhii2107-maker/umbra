@@ -30,16 +30,22 @@ export function watchLibrary(
     { includeMetadataChanges: true },
     (snap) => {
       try {
-        const items = snap.docs
-          .map((row) => {
-            const data = row.data({ serverTimestamps: "estimate" });
-            const updatedAt =
-              typeof data.updatedAt === "number"
-                ? data.updatedAt
-                : data.updatedAt?.toMillis?.() || 0;
-            return parseItem({ ...data, updatedAt });
-          })
-          .sort((a, b) => b.updatedAt - a.updatedAt);
+        const items: LibraryItem[] = [];
+        for (const row of snap.docs) {
+          const data = row.data({ serverTimestamps: "estimate" });
+          const updatedAt =
+            typeof data.updatedAt === "number"
+              ? data.updatedAt
+              : data.updatedAt?.toMillis?.() || 0;
+          try {
+            items.push(parseItem({ ...data, updatedAt }));
+          } catch {
+            // One damaged record is left out; the rest of the shelf stays.
+          }
+        }
+        // Not one could be read: that is not an empty shelf.
+        if (snap.docs.length && !items.length) throw new Error("damaged");
+        items.sort((a, b) => b.updatedAt - a.updatedAt);
         receive(items, snap.metadata.hasPendingWrites, snap.metadata.fromCache);
       } catch {
         failed(

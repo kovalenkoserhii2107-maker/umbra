@@ -18,6 +18,31 @@ export type LibraryPatch = Partial<
 >;
 export const itemKey = (item: Pick<LibraryItem, "type" | "id">) =>
   `${item.type}-${item.id}`;
+
+const FIELDS = [
+  "title",
+  "poster",
+  "year",
+  "status",
+  "rating",
+  "note",
+  "season",
+  "episode",
+  "updatedAt",
+] as const;
+
+/** The new list made of the old objects wherever nothing changed. */
+export function reuseItems(prev: LibraryItem[], next: LibraryItem[]) {
+  const old = new Map(prev.map((item) => [itemKey(item), item]));
+  const out = next.map((item) => {
+    const same = old.get(itemKey(item));
+    return same && FIELDS.every((f) => same[f] === item[f]) ? same : item;
+  });
+  return out.length === prev.length && out.every((x, i) => x === prev[i])
+    ? prev
+    : out;
+}
+
 const statuses: Status[] = ["watchlist", "watching", "watched", "dropped"];
 export function parseItem(value: unknown): LibraryItem {
   if (!value || typeof value !== "object")

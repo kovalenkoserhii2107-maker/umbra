@@ -100,3 +100,12 @@ it("serves high-priority requests before queued low-priority ones", async () => 
     order.indexOf("https://x.test/low"),
   );
 });
+it("reads a body cut off halfway as a network failure, after one more try", async () => {
+  const fetcher = vi.fn(async () => new Response('{"value":'));
+  vi.stubGlobal("fetch", fetcher);
+  const { requestJson } = await import("../../src/lib/http");
+  await expect(requestJson("https://example.test/cut")).rejects.toThrow(
+    "NETWORK",
+  );
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});

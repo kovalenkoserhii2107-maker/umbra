@@ -40,6 +40,7 @@ import {
   sharedStatus,
   useFriendsOn,
 } from "../components/FriendsIndex";
+import { Safe } from "../components/Safe";
 import { Seasons } from "../components/Seasons";
 import { TvTitleActions } from "../components/TvActions";
 import { isTv } from "../lib/tvMode";
@@ -216,7 +217,7 @@ export function TitlePage() {
     };
   }, [query.data, media, id]);
 
-  if (query.error) return <ErrorBox code={query.error} />;
+  if (query.error) return <ErrorBox code={query.error} onRetry={query.retry} />;
   if (query.loading || !query.data)
     return (
       <div className="flex min-h-[55dvh] items-center justify-center py-12">
@@ -339,6 +340,8 @@ export function TitlePage() {
     (s) => !recommendations.some((r) => r.id === s.id),
   );
   const cast = item.credits?.cast ?? [];
+  // An odd answer about one block leaves out that block, not the title.
+  const on = `${media}-${item.id}`;
 
   return (
     <article className="rise pb-8">
@@ -443,8 +446,12 @@ export function TitlePage() {
       </header>
 
       <RatingsStrip tiles={tiles} />
-      <RatingsStrip tiles={mdbTiles(mdb, mdb === undefined)} />
-      <FriendsOnTitle media={media} id={item.id} />
+      <Safe on={on}>
+        <RatingsStrip tiles={mdbTiles(mdb, mdb === undefined)} />
+      </Safe>
+      <Safe on={on}>
+        <FriendsOnTitle media={media} id={item.id} />
+      </Safe>
 
       <CollectionMark
         media={media}
@@ -455,31 +462,43 @@ export function TitlePage() {
       />
 
       <Overview text={item.overview} />
-      <AwardsLine omdb={omdb ?? null} />
+      <Safe on={on}>
+        <AwardsLine omdb={omdb ?? null} />
+      </Safe>
 
       {media === "tv" ? (
-        <Seasons
-          // Remount once the show is tracked so it opens on the next episode.
-          key={mine ? "tracked" : "new"}
-          tvId={item.id}
-          seasons={item.seasons}
-          nextEpisode={item.next_episode_to_air}
-          lastEpisode={item.last_episode_to_air}
-          progress={progressOf(mine)}
-          onMark={markEpisode}
-        />
+        <Safe on={on}>
+          <Seasons
+            // Remount once the show is tracked so it opens on the next episode.
+            key={mine ? "tracked" : "new"}
+            tvId={item.id}
+            seasons={item.seasons}
+            nextEpisode={item.next_episode_to_air}
+            lastEpisode={item.last_episode_to_air}
+            progress={progressOf(mine)}
+            onMark={markEpisode}
+          />
+        </Safe>
       ) : null}
 
-      <WatchOptions region={region} regionCode={settings.region} />
-      <Releases
-        type={media}
-        id={item.id}
-        title={title}
-        original={original || title}
-        year={Number(year) || null}
-      />
-      <Videos videos={sortedVideos(item.videos?.results)} />
-      <Gallery item={item} />
+      <Safe on={on}>
+        <WatchOptions region={region} regionCode={settings.region} />
+      </Safe>
+      <Safe on={on}>
+        <Releases
+          type={media}
+          id={item.id}
+          title={title}
+          original={original || title}
+          year={Number(year) || null}
+        />
+      </Safe>
+      <Safe on={on}>
+        <Videos videos={sortedVideos(item.videos?.results)} />
+      </Safe>
+      <Safe on={on}>
+        <Gallery item={item} />
+      </Safe>
 
       {cast.length ? (
         <Section
@@ -493,22 +512,34 @@ export function TitlePage() {
           </div>
         </Section>
       ) : null}
-      <Crew cards={crewCards(item)} />
-      <Details
-        item={item}
-        media={media}
-        omdb={omdb ?? null}
-        region={settings.region}
-      />
-      <Reviews
-        media={media}
-        id={item.id}
-        imdbId={imdbId}
-        rottenTomatoesUrl={rtUrl}
-      />
-      <Franchise item={item} currentId={item.id} />
-      <PosterRow title="Рекомендації" items={recommendations} media={media} />
-      <PosterRow title="Схоже" items={similar} media={media} />
+      <Safe on={on}>
+        <Crew cards={crewCards(item)} />
+      </Safe>
+      <Safe on={on}>
+        <Details
+          item={item}
+          media={media}
+          omdb={omdb ?? null}
+          region={settings.region}
+        />
+      </Safe>
+      <Safe on={on}>
+        <Reviews
+          media={media}
+          id={item.id}
+          imdbId={imdbId}
+          rottenTomatoesUrl={rtUrl}
+        />
+      </Safe>
+      <Safe on={on}>
+        <Franchise item={item} currentId={item.id} />
+      </Safe>
+      <Safe on={on}>
+        <PosterRow title="Рекомендації" items={recommendations} media={media} />
+      </Safe>
+      <Safe on={on}>
+        <PosterRow title="Схоже" items={similar} media={media} />
+      </Safe>
       {isTv ? null : <LinksRow item={item} media={media} />}
     </article>
   );

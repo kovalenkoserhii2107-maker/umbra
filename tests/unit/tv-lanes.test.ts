@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveFocus, settle, type Lane } from "../../src/tv/lanes";
+import { awaits, moveFocus, settle, type Lane } from "../../src/tv/lanes";
 
 const lanes: Lane[] = [
   { key: "tabs", size: 4 },
@@ -57,5 +57,22 @@ describe("TV lanes", () => {
     // The keyboard does not lead down into the results; the menu is above both.
     expect(moveFocus(down, keys, "down")).toBeNull();
     expect(moveFocus({ lane: "r0", cols: {} }, keys, "up")!.lane).toBe("tabs");
+  });
+});
+
+describe("a press made before the rows are here", () => {
+  const state = { lane: "tabs", cols: {} };
+  it("waits only when rows are still loading in that direction", () => {
+    const loading: Lane[] = [
+      { key: "tabs", size: 4 },
+      { key: "for-you", size: 0 },
+      { key: "new", size: 0 },
+    ];
+    expect(awaits(state, loading, "down")).toBe(true);
+    expect(awaits(state, loading, "up")).toBe(false);
+    expect(awaits(state, loading, "right")).toBe(false);
+    // Rows are here, or there are none to come: nothing to wait for.
+    expect(awaits(state, lanes, "down")).toBe(false);
+    expect(awaits(state, [{ key: "tabs", size: 4 }], "down")).toBe(false);
   });
 });

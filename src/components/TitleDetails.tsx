@@ -551,13 +551,15 @@ export function Reviews({
   rottenTomatoesUrl: string;
 }) {
   const reviews = useAsync(() => tmdb.reviews(media, id), [media, id]);
-  const list = reviews.data?.results ?? [];
+  const list = (reviews.data?.results ?? []).filter(
+    (r) => typeof r.content === "string",
+  );
   if (!list.length && !imdbId) return null;
   const chip =
     "inline-flex items-center gap-1.5 rounded-full border border-hairline px-3 py-1.5 text-xs text-ink hover:border-accent";
   return (
     <Section
-      title="Рецензии"
+      title="Рецензії"
       aside={
         list.length ? (
           <Aside>{reviews.data!.total_results} на TMDB</Aside>

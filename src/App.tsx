@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { RequireAccount } from "./components/RequireAccount";
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { Safe, ScreenFailed } from "./components/Safe";
 import { Layout } from "./components";
 import { isTv } from "./lib/tvMode";
 import { HomePage } from "./pages/Home";
@@ -103,10 +104,13 @@ function DelayedScreenFallback() {
 }
 
 function Screen() {
+  const { pathname } = useLocation();
   return (
-    <Suspense fallback={<DelayedScreenFallback />}>
-      <Outlet />
-    </Suspense>
+    <Safe on={pathname} fallback={<ScreenFailed />}>
+      <Suspense fallback={<DelayedScreenFallback />}>
+        <Outlet />
+      </Suspense>
+    </Safe>
   );
 }
 

@@ -9,9 +9,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -42,6 +44,9 @@ class MainActivity : Activity() {
     @Volatile
     var isTrustedPage = false
         private set
+
+    /** Процес сторінки закрито: цим WebView більше не можна користуватися. */
+    private var pageGone = false
 
     val voiceAvailable: Boolean get() = voice?.available == true
 
@@ -100,18 +105,18 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        if (!pageGone) web.saveState(outState)
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        if (!pageGone) web.onResume()
         if (isTrustedPage) emit("remote", JSONObject().put("state", "token").put("text", ""))
     }
 
     override fun onPause() {
         stopVoice()
-        web.onPause()
+        if (!pageGone) web.onPause()
         super.onPause()
     }
 
@@ -119,7 +124,7 @@ class MainActivity : Activity() {
         Remote.onToken = null
         voice?.stop()
         google?.stop()
-        web.destroy()
+        if (!pageGone) web.destroy()
         super.onDestroy()
     }
 
@@ -212,16 +217,35 @@ class MainActivity : Activity() {
             isTrustedPage = Uri.parse(url).host == site.host
         }
 
+        /**
+         * Телевізору забракло пам'яті, і система закрила процес сторінки: без цього
+         * закрився б увесь застосунок. Відкриваємо екран заново; якщо сторінка падає
+         * двічі поспіль — виходимо, щоб не перезапускатися без кінця.
+         */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            isTrustedPage = false
+            pageGone = true
+            root.removeView(view)
+            view.destroy()
+            val now = SystemClock.elapsedRealtime()
+            val again = lastGone != 0L && now - lastGone < 30_000
+            lastGone = now
+            if (again) finish() else if (!isFinishing) recreate()
+            return true
+        }
+
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
-            // Нет сети: простая страница, OK — повторить.
+            // Немає мережі: проста сторінка; OK — повторити, а коли мережа з'явиться — сама.
             val html = """
                 <html><body style="background:#000;color:#fcfcfc;font-family:sans-serif;display:flex;
                   flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0">
                 <p style="color:#ff9e64;letter-spacing:.3em;font-size:14px">UMBRA</p>
                 <h1 style="font-weight:500">${getString(R.string.offline_title)}</h1>
                 <p style="color:#9e9e9e">${getString(R.string.offline_text)}</p>
-                <script>addEventListener('keydown',e=>{if(e.key==='Enter')location.replace(${JSONObject.quote(site.toString())})})</script>
+                <script>(function(){var go=function(){location.replace(${JSONObject.quote(site.toString())})};
+                  addEventListener('keydown',function(e){if(e.key==='Enter')go()});
+                  addEventListener('online',go);setTimeout(function(){if(navigator.onLine)go()},15000)})()</script>
                 </body></html>
             """.trimIndent()
             view.loadDataWithBaseURL(site.toString(), html, "text/html", "utf-8", null)
@@ -248,6 +272,9 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_URL = "url"
+
+        /** Коли процес сторінки закрився востаннє (переживає recreate). */
+        private var lastGone = 0L
 
         /** The screen to open, e.g. "/title/movie/603" or "/picks/abc123". */
         const val EXTRA_ROUTE = "route"

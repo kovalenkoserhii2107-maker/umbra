@@ -224,7 +224,7 @@ function CriticCard({
             rel="noreferrer"
             className="text-mute"
           >
-            Рецензия ↗
+            Рецензія ↗
           </a>
         ) : null}
       </div>

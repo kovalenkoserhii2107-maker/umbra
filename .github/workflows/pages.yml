@@ -48,8 +48,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
       - name: Publish Firestore rules
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -58,11 +56,7 @@ jobs:
             echo "::warning::FIREBASE_SERVICE_ACCOUNT is not a repository secret: the rules were not published."
             exit 0
           fi
-          key="$RUNNER_TEMP/firebase-service-account.json"
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"
-          GOOGLE_APPLICATION_CREDENTIALS="$key" npx firebase deploy \
-            --only firestore:rules --project umbra-18ba8 --non-interactive
-          rm -f "$key"
+          node scripts/publish-rules.mjs
   deploy:
     if: >-
       always() && needs.check.result == 'success' &&

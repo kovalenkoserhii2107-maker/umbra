@@ -89,6 +89,8 @@ export function useLibraryMeta(items: LibraryItem[]) {
     });
     if (!missing.length) {
       setMeta(cache);
+      // An earlier run, cut short by a change of the library, left it on.
+      setLoading(false);
       return;
     }
     setLoading(true);

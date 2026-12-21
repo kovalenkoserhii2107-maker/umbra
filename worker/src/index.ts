@@ -44,6 +44,7 @@ import {
   registerDevice,
   unregisterDevice,
 } from "./tvRemote";
+import { memoryStore, sharedCache } from "./cacheStore";
 import { customToken, parseServiceAccount } from "./customToken";
 import {
   answerCode,
@@ -56,6 +57,7 @@ import {
 export { TvPairing } from "./tvLogin";
 export { TvRemote } from "./tvRemote";
 export { UsageCounter } from "./usage";
+export { SharedCache } from "./cacheStore";
 
 function origins(env: Env) {
   return (env.ALLOWED_ORIGINS || "")
@@ -578,6 +580,9 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
   return response;
 }
 
+/** Kept while the isolate lives, across requests. */
+const memory = memoryStore();
+
 type ExecutionContext = { waitUntil(task: Promise<unknown>): void };
 
 export default {
@@ -591,7 +596,10 @@ export default {
       devices: env.TV_REMOTE ? durableDevices(env.TV_REMOTE) : undefined,
       usage: env.USAGE ? durableUsage(env.USAGE) : undefined,
       fetch: (input, init) => fetch(input, init),
-      cache: cache ?? null,
+      // The Cache API only works on a custom domain (and in local tests).
+      cache: env.SHARED_CACHE
+        ? sharedCache(env.SHARED_CACHE, memory)
+        : (cache ?? null),
       now: () => Date.now(),
       waitUntil: (task) => ctx.waitUntil(task),
     });

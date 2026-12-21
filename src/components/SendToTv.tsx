@@ -158,7 +158,7 @@ export function SendToTv({ type, id }: { type: "movie" | "tv"; id: number }) {
       {state.step === "sent" ? (
         <p role="status" className="mt-2 text-center text-xs text-mute">
           Відкриваю на{" "}
-          {state.device === "телевизоре" || state.device === "телевізорі" ? "телевізорі" : `«${state.device}»`}.
+          {state.device === "телевізорі" ? "телевізорі" : `«${state.device}»`}.
         </p>
       ) : state.step === "error" ? (
         <p role="alert" className="mt-2 text-center text-xs text-mute">
@@ -166,8 +166,8 @@ export function SendToTv({ type, id }: { type: "movie" | "tv"; id: number }) {
         </p>
       ) : needsOverlay ? (
         <p className="mt-2 text-center text-xs text-dim">
-          Якщо Umbra на телевізорі закрита, Lampa відкриється після надання дозволу
-          «Поверх інших додатків» для Umbra.
+          Якщо Umbra на телевізорі закрита, Lampa відкриється після надання
+          дозволу «Поверх інших додатків» для Umbra.
         </p>
       ) : null}
     </div>

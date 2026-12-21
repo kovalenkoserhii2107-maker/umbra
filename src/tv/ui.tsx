@@ -407,6 +407,7 @@ export function Rail({
 const itemGap = (step: number) => (step >= 200 ? 16 : 14);
 
 export const POSTER_STEP = 118;
+export const POSTER_GAP = itemGap(POSTER_STEP);
 
 /** A poster on a row. Focus: grows and gets the accent frame. */
 export const Poster = memo(function Poster({

@@ -107,7 +107,14 @@ export async function requestJson<T>(
         throw new Error(
           response.status === 401 ? "BAD_KEY" : `HTTP_${response.status}`,
         );
-      const value: unknown = await response.json();
+      let value: unknown;
+      try {
+        // The connection may drop, or time out, halfway through the body.
+        value = await response.json();
+      } catch {
+        if (attempt < 1) continue;
+        throw new Error("NETWORK");
+      }
       cache.set(url, { until: Date.now() + ttl, value });
       if (cache.size > 200) cache.delete(cache.keys().next().value!);
       return value as T;

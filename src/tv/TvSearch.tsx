@@ -78,6 +78,8 @@ export function TvSearch() {
   const [text, setText] = useState(q);
   const [layout, setLayout] = useState<Layout>("uk");
   const [found, setFound] = useState<Found | null>(() => cache.get(q) ?? null);
+  /** The query `found` answers: earlier results stay on screen meanwhile. */
+  const [foundFor, setFoundFor] = useState(() => (cache.has(q) ? q : ""));
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [recent, setRecent] = useState(recentSearches);
@@ -129,7 +131,9 @@ export function TvSearch() {
     const hit = cache.get(q);
     if (hit) {
       setFound(hit);
+      setFoundFor(q);
       setLoading(false);
+      setFailed(false);
       return;
     }
     let alive = true;
@@ -138,7 +142,9 @@ export function TvSearch() {
     findTitles(q)
       .then((next) => {
         cache.set(q, next);
-        if (alive) setFound(next);
+        if (!alive) return;
+        setFound(next);
+        setFoundFor(q);
       })
       .catch(() => alive && setFailed(true))
       .finally(() => alive && setLoading(false));
@@ -312,15 +318,32 @@ export function TvSearch() {
   const lastResults = useRef<string | null>(null);
   if (pane === "kb") lastKeys.current = nav.lane!;
   if (pane === "res") lastResults.current = nav.lane;
+  /** «Right» pressed on this key, for this query, before the results came. */
+  const wanted = useRef<string | null>(null);
+  const place = `${text} ${nav.lane} ${nav.lane ? nav.col(nav.lane) : 0}`;
+  const answered = foundFor === q && text.trim() === q;
   jump.current = {
     toResults: () => {
       const live = lanes.filter((l) => l.pane === "res" && l.size > 0);
       const back = live.find((l) => l.key === lastResults.current);
       const lane = back ?? live[0];
       if (lane) nav.focus(lane.key);
+      // Still searching: go there once the results are in.
+      else if (text.trim().length > 1 && !answered) wanted.current = place;
     },
     toKeys: () => nav.focus(lastKeys.current),
   };
+  useEffect(() => {
+    if (!wanted.current) return;
+    // Moved or typed on since: the wish no longer holds.
+    if (wanted.current !== place || failed) {
+      wanted.current = null;
+      return;
+    }
+    if (!answered) return;
+    wanted.current = null;
+    jump.current.toResults();
+  });
   const onTabs = nav.lane === "tabs";
   useTvBack(!onTabs, () => nav.focus("tabs", menu.index));
 

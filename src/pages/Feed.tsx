@@ -1,34 +1,58 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { Empty, ErrorBox, Grid } from "../components";
 import { feedById, loadFeedPage, type FeedId } from "../lib/feeds";
+import { tasteSeed } from "../lib/spotlight";
 import { useAppState } from "../state";
 import type { TmdbItem } from "../lib/tmdb";
 
+type Kept = { rows: TmdbItem[]; page: number; done: boolean; at: number };
+/** Lists as they were left, by their place in history: Back finds them whole. */
+const kept = new Map<string, Kept>();
+const KEEP_MS = 30 * 60_000;
+
 export function FeedPage() {
   const { id = "" } = useParams();
+  const location = useLocation();
+  // Another list, or the same one opened anew, starts from its beginning.
+  return (
+    <Feed
+      key={`${location.key} ${id}`}
+      id={id}
+      place={`${location.key} ${id}`}
+    />
+  );
+}
+
+function Feed({ id, place }: { id: string; place: string }) {
   const feed = feedById(id);
   const { items } = useAppState();
-  const seed =
-    items.find((x) => x.status === "watched" || x.status === "watchlist") ||
-    items[0];
-  const [page, setPage] = useState(1);
+  // Only the recommendations depend on the collection, as on the home screen.
+  const seed = id === "recs" ? tasteSeed(items) : undefined;
+  const [back] = useState(() => {
+    const was = kept.get(place);
+    return was && Date.now() - was.at < KEEP_MS ? was : null;
+  });
+  const [page, setPage] = useState(back?.page ?? 1);
   const [attempt, retry] = useState(0);
-  const [rows, setRows] = useState<TmdbItem[]>([]);
-  const [done, setDone] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState<TmdbItem[]>(back?.rows ?? []);
+  const [done, setDone] = useState(back?.done ?? false);
+  const [loading, setLoading] = useState(!back);
   const [error, setError] = useState<string | null>(null);
   const sentry = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    setPage(1);
-    setRows([]);
-    setDone(false);
-    setError(null);
-  }, [id]);
+  /** The page the list came back with is already in it. */
+  const have = useRef(back?.page ?? 0);
 
   useEffect(() => {
-    if (!feed) return;
+    if (!rows.length) return;
+    kept.delete(place);
+    kept.set(place, { rows, page: have.current, done, at: Date.now() });
+    if (kept.size > 12) kept.delete(kept.keys().next().value!);
+  }, [rows, done, place]);
+
+  useEffect(() => {
+    if (!feed || page <= have.current) return;
     let alive = true;
     setLoading(true);
     setError(null);
@@ -39,6 +63,7 @@ export function FeedPage() {
     )
       .then((data) => {
         if (!alive) return;
+        have.current = page;
         setRows((prev) => {
           const seen = new Set(
             prev.map((x) => `${x.media_type || feed.type}-${x.id}`),

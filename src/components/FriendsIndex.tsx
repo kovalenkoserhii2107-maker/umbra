@@ -69,7 +69,8 @@ export function byInterest(a: FriendRating, b: FriendRating) {
 }
 
 const Index = createContext<Map<string, FriendRating[]>>(new Map());
-const REFRESH_AFTER = 2 * 60_000;
+/** Each refresh reads every friend's shelf whole, so not on every glance. */
+const REFRESH_AFTER = 10 * 60_000;
 
 /**
  * Loads every friend's shared shelf once and refreshes it when the app comes

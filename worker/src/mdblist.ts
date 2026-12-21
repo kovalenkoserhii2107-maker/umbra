@@ -174,10 +174,11 @@ export async function batchScores(
   ].slice(0, 200);
   const out: Record<string, MdbScores> = {};
   const missing: number[] = [];
+  // Up to 200 keys: only the cache at hand, not a trip for each of them (one
+  // batch call costs the quota the same for one title or for all).
+  const cache = deps.cache?.near ?? deps.cache ?? null;
   for (const id of wanted) {
-    const hit = deps.cache
-      ? await deps.cache.match(cacheKey(`mdblist/title/${type}/${id}`))
-      : undefined;
+    const hit = await cache?.match(cacheKey(`mdblist/title/${type}/${id}`));
     if (hit) out[id] = JSON.parse(await hit.text()) as MdbScores;
     else missing.push(id);
   }
@@ -195,8 +196,11 @@ export async function batchScores(
     if (id === null || !missing.includes(id)) continue;
     const scores = parseScores(item);
     out[id] = scores;
-    await cached(deps, `mdblist/title/${type}/${id}`, DAY, async () =>
-      JSON.stringify(scores),
+    await cached(
+      { ...deps, cache },
+      `mdblist/title/${type}/${id}`,
+      DAY,
+      async () => JSON.stringify(scores),
     );
   }
   return out;

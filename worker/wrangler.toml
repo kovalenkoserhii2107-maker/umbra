@@ -46,3 +46,17 @@ class_name = "UsageCounter"
 [[migrations]]
 tag = "usage"
 new_sqlite_classes = ["UsageCounter"]
+
+# Answers of the outside services (worker/src/cacheStore.ts): the Cache API
+# does nothing on *.workers.dev addresses.
+[[durable_objects.bindings]]
+name = "SHARED_CACHE"
+class_name = "SharedCache"
+
+[[migrations]]
+tag = "shared-cache"
+new_sqlite_classes = ["SharedCache"]
+
+# Unexpected errors are written to the worker's log in the Cloudflare panel.
+[observability]
+enabled = true

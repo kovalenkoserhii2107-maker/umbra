@@ -32,11 +32,11 @@ const GENRES = new Map<number, string>(
   SEARCH_GENRES.map((g) => [g.id, g.label]),
 );
 // TV genres that have no film twin.
-GENRES.set(10759, "Боевик");
+GENRES.set(10759, "Бойовик");
 GENRES.set(10765, "Фантастика");
-GENRES.set(10768, "Война");
-GENRES.set(10762, "Детям");
-GENRES.set(10764, "Реалити");
+GENRES.set(10768, "Війна");
+GENRES.set(10762, "Дитяче");
+GENRES.set(10764, "Реаліті");
 GENRES.set(10767, "Ток-шоу");
 
 export function fromTmdb(item: TmdbItem, type?: MediaType): Card | null {

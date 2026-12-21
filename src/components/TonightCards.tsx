@@ -6,7 +6,7 @@ import type { LibraryItem } from "../lib/library";
 import {
   cachedRating,
   ensureImdbRating,
-  subscribeRatings,
+  subscribeRating,
 } from "../lib/ratings";
 import { posterUrl, titleOf, type MediaType } from "../lib/tmdb";
 import type { Pick } from "../lib/tonight";
@@ -14,7 +14,10 @@ import type { Pick } from "../lib/tonight";
 /** The IMDb score, loaded on first show and shared through the ratings cache. */
 function useImdb(type: MediaType, id: number) {
   const [, setTick] = useState(0);
-  useEffect(() => subscribeRatings(() => setTick((n) => n + 1)), []);
+  useEffect(
+    () => subscribeRating(type, id, () => setTick((n) => n + 1)),
+    [type, id],
+  );
   useEffect(() => {
     void ensureImdbRating(type, id).catch(() => undefined);
   }, [type, id]);

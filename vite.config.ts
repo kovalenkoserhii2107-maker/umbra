@@ -78,7 +78,13 @@ export default defineConfig({
             handler: "CacheFirst",
             options: {
               cacheName: "umbra-game-images",
-              expiration: { maxEntries: 300, maxAgeSeconds: 14 * 86400 },
+              expiration: {
+                maxEntries: 300,
+                maxAgeSeconds: 14 * 86400,
+                // Pictures go first when the device is short of space, not
+                // the collection kept for offline.
+                purgeOnQuotaError: true,
+              },
               cacheableResponse: { statuses: [0, 200] },
             },
           },
@@ -87,7 +93,11 @@ export default defineConfig({
             handler: "CacheFirst",
             options: {
               cacheName: "umbra-posters",
-              expiration: { maxEntries: 200, maxAgeSeconds: 7 * 86400 },
+              expiration: {
+                maxEntries: 200,
+                maxAgeSeconds: 7 * 86400,
+                purgeOnQuotaError: true,
+              },
               cacheableResponse: { statuses: [0, 200] },
             },
           },

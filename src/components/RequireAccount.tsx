@@ -36,6 +36,19 @@ export function RequireAccount({ children }: { children: ReactNode }) {
   const curtainActive =
     !anonymous && (!canMountApp || (waitingForHome && homeSettledUid !== uid));
 
+  // Sign-in is restored from the browser's own storage, which can hang:
+  // then a way out instead of an endless curtain.
+  const [stuck, setStuck] = useState(false);
+  const starting = curtainActive && !canMountApp;
+  useEffect(() => {
+    if (!starting) {
+      setStuck(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setStuck(true), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [starting]);
+
   const [keepCurtain, setKeepCurtain] = useState(curtainActive);
 
   useEffect(() => {
@@ -80,6 +93,19 @@ export function RequireAccount({ children }: { children: ReactNode }) {
           }`}
         >
           <LoadingMotion kind="auth" label="Відновлюю вхід…" />
+          {stuck && curtainActive ? (
+            <div className="absolute inset-x-0 bottom-16 text-center text-sm text-mute">
+              <p>Це триває довше, ніж зазвичай.</p>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => window.location.reload()}
+                className="mt-3 rounded-full border border-hairline px-4 py-2 text-ink"
+              >
+                Перезавантажити
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </StartupReadyContext.Provider>

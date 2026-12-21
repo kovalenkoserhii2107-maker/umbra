@@ -24,7 +24,11 @@ function parserReady() {
   if (!apiUrl()) return Promise.resolve(false);
   ready ??= apiHealth()
     .then((h) => Boolean(h.services.torrents))
-    .catch(() => false);
+    .catch(() => {
+      // No answer is not a "no": the next title asks again.
+      ready = null;
+      return false;
+    });
   return ready;
 }
 

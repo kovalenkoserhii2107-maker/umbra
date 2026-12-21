@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTvBack } from "../components/TvFocus";
 import {
   cachedRating,
   ensureImdbRating,
-  subscribeRatings,
+  subscribeRating,
 } from "../lib/ratings";
 import { tmdb } from "../lib/tmdb";
 import { fromTmdb, metaLine, type Card, type CardRow } from "./cards";
@@ -12,6 +12,7 @@ import { screenKey, useLanes, type Lane } from "./lanes";
 import {
   Backdrop,
   LaneStack,
+  POSTER_GAP,
   POSTER_STEP,
   Poster,
   Rail,
@@ -29,7 +30,11 @@ function details(card: Card): Promise<Card | null> {
     p = tmdb
       .basic(card.type, card.id)
       .then((d) => fromTmdb({ ...d, media_type: card.type }))
-      .catch(() => null);
+      .catch(() => {
+        // Not there this time: the next look at the card asks again.
+        extra.delete(key);
+        return null;
+      });
     extra.set(key, p);
   }
   return p;
@@ -39,7 +44,14 @@ function details(card: Card): Promise<Card | null> {
 function useHero(card: Card | null) {
   const [hero, setHero] = useState<Card | null>(card);
   const [, setTick] = useState(0);
-  useEffect(() => subscribeRatings(() => setTick((n) => n + 1)), []);
+  // Only this title's rating: posters load dozens of others meanwhile.
+  useEffect(
+    () =>
+      hero
+        ? subscribeRating(hero.type, hero.id, () => setTick((n) => n + 1))
+        : undefined,
+    [hero?.type, hero?.id],
+  );
   useEffect(() => {
     if (!card) return;
     let alive = true;
@@ -81,6 +93,79 @@ export type Toolbar = {
   /** Drawn under the menu; `at` says which item has the remote. */
   node: (at: (lane: string, i: number) => boolean) => ReactNode;
 };
+
+/** Rows drawn below the focused one; two fit on the screen. */
+const ROWS_AHEAD = 4;
+/** Posters drawn around the focused one; seven fit on the screen. */
+const BEFORE = 12;
+const AFTER = 16;
+
+/**
+ * Only the posters near the focus: a collection has hundreds, and the home
+ * screen over thirty rows — a TV cannot redraw them all on every key.
+ */
+function windowed(
+  cards: Card[],
+  col: number,
+  draw: (card: Card, index: number) => ReactNode,
+) {
+  // Moves in steps, so a key press seldom adds or drops posters.
+  const step = Math.floor(col / 6) * 6;
+  const from = Math.max(0, step - BEFORE);
+  const to = Math.min(cards.length, step + 6 + AFTER);
+  return (
+    <>
+      {from > 0 ? (
+        <div
+          key="before"
+          className="shrink-0"
+          // The gap after it stands for the last skipped poster's.
+          style={{ width: from * POSTER_STEP - POSTER_GAP }}
+        />
+      ) : null}
+      {cards.slice(from, to).map((card, n) => draw(card, from + n))}
+    </>
+  );
+}
+
+/** One row; a key press redraws only the rows it changes. */
+const PosterRail = memo(function PosterRail({
+  row,
+  col,
+  focused,
+  dim,
+  near,
+}: {
+  row: CardRow;
+  col: number;
+  focused: boolean;
+  dim: boolean;
+  near: boolean;
+}) {
+  return (
+    <Rail
+      lane={row.key}
+      title={row.title}
+      count={row.cards.length}
+      step={POSTER_STEP}
+      col={col}
+      dim={dim}
+    >
+      {near ? (
+        windowed(row.cards, col, (c, j) => (
+          <Poster
+            key={`${c.type}-${c.id}`}
+            card={c}
+            focused={focused && col === j}
+          />
+        ))
+      ) : (
+        // Far from the screen: only its height.
+        <div className="h-[156px] w-px" />
+      )}
+    </Rail>
+  );
+});
 
 export function RowsScreen({
   tab,
@@ -144,6 +229,7 @@ export function RowsScreen({
   }, []);
   const drawn = all ? shown : shown.slice(0, Math.max(3, rowIndex + 2));
 
+  const at = Math.max(0, rowIndex);
   const imdb = hero ? cachedRating(hero.type, hero.id).imdb : null;
   return (
     <Stage screen={tab ?? undefined}>
@@ -179,23 +265,14 @@ export function RowsScreen({
       {shown.length ? (
         <LaneStack focus={focusedRow?.key ?? null} anchor={292} top={292}>
           {drawn.map((row, i) => (
-            <Rail
+            <PosterRail
               key={row.key}
-              lane={row.key}
-              title={row.title}
-              count={row.cards.length}
-              step={POSTER_STEP}
+              row={row}
               col={nav.col(row.key)}
+              focused={nav.lane === row.key}
               dim={i < rowIndex}
-            >
-              {row.cards.map((c, j) => (
-                <Poster
-                  key={`${c.type}-${c.id}`}
-                  card={c}
-                  focused={nav.lane === row.key && nav.col(row.key) === j}
-                />
-              ))}
-            </Rail>
+              near={i >= at - 1 && i <= at + ROWS_AHEAD}
+            />
           ))}
         </LaneStack>
       ) : (

@@ -62,6 +62,13 @@ export type Env = {
       fetch(url: string, init: RequestInit): Promise<Response>;
     };
   };
+  /** Durable Object namespace of cached answers (cacheStore.ts). */
+  SHARED_CACHE?: {
+    idFromName(name: string): unknown;
+    get(id: unknown): {
+      fetch(url: string, init?: RequestInit): Promise<Response>;
+    };
+  };
   /**
    * Local development only (worker/.dev.vars): accept the Firebase Auth
    * emulator's unsigned tokens. Never set in wrangler.toml.
@@ -73,6 +80,8 @@ export type Env = {
 export type CacheLike = {
   match(key: Request): Promise<Response | undefined>;
   put(key: Request, response: Response): Promise<void>;
+  /** Only what this isolate remembers: for looking up many keys at once. */
+  near?: CacheLike;
 };
 
 export type Deps = {

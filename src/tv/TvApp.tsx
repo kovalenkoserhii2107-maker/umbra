@@ -20,8 +20,10 @@ import { UpdatePrompt } from "../components/UpdatePrompt";
 import { tvRegister, tvUnregister, type TvRemoteInfo } from "../lib/api";
 import { idToken, onBeforeSignOut, useAuth } from "../lib/auth";
 import { exitTvApp, onTvEvent, setTvRootBack, tvBridge } from "../lib/tvMode";
+import { Safe } from "../components/Safe";
 import { useTvScreenFocus } from "../components/TvFocus";
-import { TABS, Tabs } from "./ui";
+import { useLanes } from "./lanes";
+import { Pill, Stage, TABS, Tabs } from "./ui";
 import { TvCollection, TvHome, TvPerson, TvPicks } from "./screens";
 import { TvTitle } from "./TvTitle";
 import { TvTonight } from "./TvTonight";
@@ -46,7 +48,7 @@ function TvPage({ tab, children }: { tab: string; children: ReactNode }) {
       <Tabs active={tab} links />
       <main className="px-12 pb-16 pt-4">
         <FriendsIndexProvider>
-          <Suspense fallback={<p role="status">Загружаю…</p>}>
+          <Suspense fallback={<p role="status">Завантажую…</p>}>
             {children}
           </Suspense>
         </FriendsIndexProvider>
@@ -164,14 +166,44 @@ function useRootBack() {
   return hint;
 }
 
+/** A screen that failed: the remote still leads to «Стрічка». */
+function TvScreenFailed() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  useLanes(
+    [
+      {
+        key: "home",
+        size: 1,
+        onSelect: () =>
+          pathname === "/"
+            ? window.location.reload()
+            : navigate("/", { replace: true }),
+      },
+    ],
+    { lane: "home" },
+  );
+  return (
+    <Stage>
+      <div className="absolute left-12 top-24">
+        <p className="mb-5 text-[17px] text-mute">Не вдалося відкрити екран.</p>
+        <Pill focused>{pathname === "/" ? "Повторити" : "На стрічку"}</Pill>
+      </div>
+    </Stage>
+  );
+}
+
 export default function TvApp() {
   useRemoteRegistration();
   const leaving = useRootBack();
+  const { pathname } = useLocation();
   return (
     <>
       {/* New versions of the site apply by themselves on the TV. */}
       <UpdatePrompt />
-      <TvRoutes />
+      <Safe on={pathname} fallback={<TvScreenFailed />}>
+        <TvRoutes />
+      </Safe>
       {leaving ? (
         <p
           role="status"

@@ -245,7 +245,7 @@ export function backdropUrl(path?: string | null, size = "w1280") {
 }
 
 export function titleOf(item: Pick<TmdbItem, "title" | "name">) {
-  return item.title || item.name || "Без названия";
+  return item.title || item.name || "Без назви";
 }
 
 export function kindOf(item: TmdbItem): MediaType {
@@ -914,7 +914,7 @@ export const tmdb = {
         writeTimedEntry(CHART_PAGE_CACHE, pageKey, out, ttl, 6);
       return out;
     } catch {
-      throw new Error("IMDb-подборка временно недоступна");
+      throw new Error("Добірка IMDb тимчасово недоступна");
     }
   },
 };

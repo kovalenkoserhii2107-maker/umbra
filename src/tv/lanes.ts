@@ -98,6 +98,20 @@ export function moveFocus(
   return null;
 }
 
+/** Rows still loading lie in that direction, and nothing to go to yet. */
+export function awaits(state: LanesState, lanes: Lane[], dir: Direction) {
+  if (dir !== "up" && dir !== "down") return false;
+  const index = lanes.findIndex((l) => l.key === state.lane);
+  if (index < 0 || moveFocus(state, lanes, dir)) return false;
+  const lane = lanes[index];
+  return (dir === "down" ? lanes.slice(index + 1) : lanes.slice(0, index)).some(
+    (l) => l.size === 0 && !(lane.pane && l.pane && l.pane !== lane.pane),
+  );
+}
+
+/** How long a press waits for the rows it was made for. */
+const WAIT_MS = 8_000;
+
 const DIRECTIONS: Record<string, Direction> = {
   ArrowLeft: "left",
   ArrowRight: "right",
@@ -149,6 +163,25 @@ export function useLanes(
   const ref = useRef({ state: current, lanes });
   ref.current = { state: current, lanes };
 
+  // «Down» pressed while the rows are still loading is kept and done once
+  // they are here; otherwise the next press goes from the wrong place.
+  const wish = useRef<{ dir: Direction; lane: string; until: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    const w = wish.current;
+    if (!w) return;
+    if (current.lane !== w.lane || Date.now() > w.until) {
+      wish.current = null;
+      return;
+    }
+    const next = moveFocus(current, lanes, w.dir);
+    if (!next) return;
+    wish.current = null;
+    setState(next);
+    lanes.find((l) => l.key === w.lane)?.onLeave?.();
+  });
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -163,7 +196,14 @@ export function useLanes(
         event.stopPropagation();
         const next = moveFocus(state, lanes, dir);
         const lane = lanes.find((l) => l.key === state.lane);
+        wish.current = null;
         if (!next) {
+          if (state.lane && !lane?.exit?.[dir] && awaits(state, lanes, dir))
+            wish.current = {
+              dir,
+              lane: state.lane,
+              until: Date.now() + WAIT_MS,
+            };
           lane?.exit?.[dir]?.();
           return;
         }

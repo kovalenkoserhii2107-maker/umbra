@@ -3,28 +3,71 @@ import { requestJson } from "./http";
 import { tmdb, type MediaType } from "./tmdb";
 import { fetchOmdbScores } from "./omdb";
 
-type Entry = { imdb?: string; tmdb?: number; imdbId?: string; at?: number };
+type Entry = {
+  imdb?: string;
+  tmdb?: number;
+  imdbId?: string;
+  at?: number;
+  /** When IMDb was asked and had no score: not asked again for a while. */
+  none?: number;
+};
 type Cache = Record<string, Entry>;
 
 const CACHE_KEY = "umbra.ratings";
 const MAX_ENTRIES = 2_500;
+const FRESH = 24 * 3600_000;
+const NONE_FOR = 12 * 3600_000;
+const WRITE_AFTER = 800;
 const listeners = new Set<() => void>();
 const keyedListeners = new Map<string, Set<() => void>>();
 const inflight = new Map<string, Promise<string | null>>();
 
-let lastRaw: string | null | undefined = undefined;
-let memory: Cache = {};
+/**
+ * Every poster reads its rating on each render, so the cache lives in memory
+ * and goes to storage a moment after the last change: with thousands of
+ * titles, reading or writing the whole of it per poster stalls a TV.
+ */
+let memory: Cache | null = null;
+let writeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function parseCache(raw: string | null): Cache {
+  try {
+    const value = JSON.parse(raw || "{}") as unknown;
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Cache)
+      : {};
+  } catch {
+    return {};
+  }
+}
 
 function readCache(): Cache {
-  const raw = readStorage(CACHE_KEY);
-  if (raw === lastRaw) return memory;
-  lastRaw = raw;
-  try {
-    memory = JSON.parse(raw || "{}") as Cache;
-  } catch {
-    memory = {};
-  }
+  memory ??= parseCache(readStorage(CACHE_KEY));
   return memory;
+}
+
+function saveNow() {
+  if (writeTimer === null) return;
+  clearTimeout(writeTimer);
+  writeTimer = null;
+  // Another tab may have saved its own titles since: keep the newer of each.
+  const all = readCache();
+  for (const [key, entry] of Object.entries(parseCache(readStorage(CACHE_KEY))))
+    if ((entry?.at ?? 0) > (all[key]?.at ?? -1)) all[key] = entry;
+  const keys = Object.keys(all);
+  if (keys.length > MAX_ENTRIES)
+    keys
+      .sort((a, b) => (all[a]?.at || 0) - (all[b]?.at || 0))
+      .slice(0, keys.length - MAX_ENTRIES)
+      .forEach((k) => delete all[k]);
+  writeStorage(CACHE_KEY, JSON.stringify(all));
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveNow();
+  });
+  window.addEventListener("pagehide", saveNow);
 }
 
 function keyOf(type: MediaType, id: number) {
@@ -67,19 +110,9 @@ export function cachedRating(type: MediaType, id: number): Entry {
 
 export function rememberRating(type: MediaType, id: number, patch: Entry) {
   const key = keyOf(type, id);
-  const all = { ...readCache() };
+  const all = readCache();
   all[key] = { ...all[key], ...patch, at: Date.now() };
-  const keys = Object.keys(all);
-  if (keys.length > MAX_ENTRIES) {
-    keys
-      .sort((a, b) => (all[a]?.at || 0) - (all[b]?.at || 0))
-      .slice(0, keys.length - MAX_ENTRIES)
-      .forEach((k) => delete all[k]);
-  }
-  const raw = JSON.stringify(all);
-  const saved = writeStorage(CACHE_KEY, raw);
-  memory = all;
-  lastRaw = saved ? raw : readStorage(CACHE_KEY);
+  writeTimer ??= setTimeout(saveNow, WRITE_AFTER);
   notify(key);
 }
 
@@ -100,9 +133,14 @@ export async function fetchImdbRating(
 export async function fetchImdbRatings(
   ids: string[],
 ): Promise<Record<string, string>> {
+  return (await askRatings(ids)).scores;
+}
+
+/** Scores by IMDb id, and which ids got an answer at all. */
+async function askRatings(ids: string[]) {
   const unique = [...new Set(ids.filter(Boolean))];
-  if (!unique.length) return {};
-  const out: Record<string, string> = {};
+  const scores: Record<string, string> = {};
+  const answered = new Set<string>();
   for (let i = 0; i < unique.length; i += 80) {
     const chunk = unique.slice(i, i + 80);
     const qs = chunk.map((id) => `id=${encodeURIComponent(id)}`).join("&");
@@ -113,15 +151,38 @@ export async function fetchImdbRatings(
         priority: "low",
       });
       const rows = Array.isArray(data) ? data : [data];
+      chunk.forEach((id) => answered.add(id));
       rows.forEach((row) => {
         const score = formatScore(row?.rating ?? "");
-        if (row?.imdbId && score) out[row.imdbId] = score;
+        if (row?.imdbId && score) scores[row.imdbId] = score;
       });
     } catch {
       /* ignore chunk */
     }
   }
-  return out;
+  return { scores, answered };
+}
+
+type Asked = { score: string | null; answered: boolean };
+let waiting: Map<string, Array<(r: Asked) => void>> | null = null;
+
+/** Posters come on screen together: their ratings go in one request. */
+function askTogether(imdbId: string): Promise<Asked> {
+  return new Promise((resolve) => {
+    if (!waiting) {
+      const batch = new Map<string, Array<(r: Asked) => void>>();
+      waiting = batch;
+      setTimeout(() => {
+        waiting = null;
+        void askRatings([...batch.keys()]).then(({ scores, answered }) => {
+          for (const [id, done] of batch)
+            for (const fn of done)
+              fn({ score: scores[id] ?? null, answered: answered.has(id) });
+        });
+      }, 60);
+    }
+    waiting.set(imdbId, [...(waiting.get(imdbId) ?? []), resolve]);
+  });
 }
 
 export async function ensureImdbRating(
@@ -129,8 +190,10 @@ export async function ensureImdbRating(
   id: number,
 ): Promise<string | null> {
   const existing = cachedRating(type, id);
-  if (existing.imdb && Date.now() - (existing.at || 0) < 86400_000)
+  if (existing.imdb && Date.now() - (existing.at || 0) < FRESH)
     return existing.imdb;
+  if (!existing.imdb && Date.now() - (existing.none ?? 0) < NONE_FOR)
+    return null;
   const key = keyOf(type, id);
   const pending = inflight.get(key);
   if (pending) return pending;
@@ -141,13 +204,18 @@ export async function ensureImdbRating(
       try {
         const ids = await tmdb.externalIds(type, id);
         imdbId = ids.imdb_id || undefined;
-        if (imdbId) rememberRating(type, id, { imdbId });
       } catch {
         return null;
       }
+      if (!imdbId) {
+        rememberRating(type, id, { none: Date.now() });
+        return null;
+      }
     }
-    const score = await fetchImdbRating(imdbId);
+    const { score, answered } = await askTogether(imdbId);
     if (score) rememberRating(type, id, { imdb: score, imdbId });
+    else if (answered && !existing.imdb)
+      rememberRating(type, id, { imdbId, none: Date.now() });
     return score;
   })();
 

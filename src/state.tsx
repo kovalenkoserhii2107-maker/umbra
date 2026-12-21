@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -17,7 +18,9 @@ import {
 } from "./lib/cloud";
 import {
   parseImport,
+  itemKey,
   parseItem,
+  reuseItems,
   type LibraryItem,
   type LibraryPatch,
 } from "./lib/library";
@@ -109,6 +112,8 @@ function SessionState({
 }) {
   const [settings, setSettings] = useState(loadSettings);
   const [items, setItems] = useState<LibraryItem[]>([]);
+  /** The library as the server has it, not only this device's copy. */
+  const [serverUid, setServerUid] = useState<string | null>(null);
   const [readyForUid, setReadyForUid] = useState<string | null>(null);
   const [sync, setSync] = useState<SyncState>(
     uid ? "connecting" : "signed-out",
@@ -165,7 +170,14 @@ function SessionState({
       uid,
       (next, hasPending, fromCache) => {
         if (!alive) return;
-        setItems(next);
+        // Firestore tells of every step of a save with a whole new list: the
+        // same titles stay the same objects, so screens are left alone.
+        setItems((prev) => reuseItems(prev, next));
+        if (failed) {
+          failed = false;
+          setSyncError(null);
+        }
+        if (!fromCache) setServerUid(uid);
         pending = hasPending;
         cached = fromCache;
         status();
@@ -183,18 +195,35 @@ function SessionState({
         );
       },
     );
-    window.addEventListener("online", status);
+    // Firestore stops listening after an error: listen again once the
+    // connection or the app is back.
+    const failedAt = Date.now();
+    const back = () => {
+      status();
+      if (
+        failed &&
+        navigator.onLine &&
+        document.visibilityState === "visible" &&
+        Date.now() - failedAt > 5_000
+      )
+        retry((n) => n + 1);
+    };
+    window.addEventListener("online", back);
     window.addEventListener("offline", status);
+    document.addEventListener("visibilitychange", back);
     return () => {
       alive = false;
       window.clearTimeout(fallbackTimer);
       stop();
-      window.removeEventListener("online", status);
+      window.removeEventListener("online", back);
       window.removeEventListener("offline", status);
+      document.removeEventListener("visibilitychange", back);
     };
   }, [uid, attempt]);
   usePublishProfile(uid, name, picture);
-  useShareWithFriends(uid, items);
+  // Only what the server confirmed: an empty list of a library still loading
+  // would erase the copy friends see.
+  useShareWithFriends(serverUid === uid ? uid : null, items);
   function owner() {
     if (!uid || cloudUid() !== uid)
       throw new Error("Увійди в акаунт, щоб зберегти фільм.");
@@ -219,52 +248,57 @@ function SessionState({
     }
   }
   const libraryReady = !uid || readyForUid === uid;
-  const value: Ctx = {
-    uid,
-    libraryReady,
-    settings,
-    setSettings: (patch) => setSettings((s) => ({ ...s, ...patch })),
-    items,
-    sync,
-    syncError,
-    retrySync: () => retry((n) => n + 1),
-    upsert: (item) =>
-      mutation(() =>
-        pushItem(owner(), parseItem({ ...item, updatedAt: Date.now() })),
-      ),
-    update: (type, id, patch) =>
-      mutation(() => {
-        const previous = items.find(
-          (item) => item.id === id && item.type === type,
-        );
-        if (!previous) throw new Error("Фільм відсутній на полиці.");
-        parseItem({ ...previous, ...patch });
-        return patchItem(owner(), type, id, patch);
-      }),
-    remove: (type, id) => mutation(() => dropItem(owner(), type, id)),
-    get: (type, id) =>
-      items.find((item) => item.type === type && item.id === id),
-    exportJson: () => JSON.stringify({ version: 1, items }, null, 2),
-    importJson: async (raw) => {
-      const parsed = parseImport(raw);
-      const id = owner();
-      setSyncError(null);
-      setSync("pending");
-      try {
-        await importItems(id, parsed);
-      } catch {
-        if (active.current) {
-          setSync("error");
-          setSyncError(
-            "Імпорт завершився не повністю. Вже збережені записи залишаються; файл можна імпортувати повторно.",
+  const byKey = useMemo(
+    () => new Map(items.map((item) => [itemKey(item), item])),
+    [items],
+  );
+  // Rebuilt only when something in it changes: every card reads it.
+  const value = useMemo<Ctx>(
+    () => ({
+      uid,
+      libraryReady,
+      settings,
+      setSettings: (patch) => setSettings((s) => ({ ...s, ...patch })),
+      items,
+      sync,
+      syncError,
+      retrySync: () => retry((n) => n + 1),
+      upsert: (item) =>
+        mutation(() =>
+          pushItem(owner(), parseItem({ ...item, updatedAt: Date.now() })),
+        ),
+      update: (type, id, patch) =>
+        mutation(() => {
+          const previous = byKey.get(itemKey({ type, id }));
+          if (!previous) throw new Error("Фільм відсутній на полиці.");
+          parseItem({ ...previous, ...patch });
+          return patchItem(owner(), type, id, patch);
+        }),
+      remove: (type, id) => mutation(() => dropItem(owner(), type, id)),
+      get: (type, id) => byKey.get(itemKey({ type, id })),
+      exportJson: () => JSON.stringify({ version: 1, items }, null, 2),
+      importJson: async (raw) => {
+        const parsed = parseImport(raw);
+        const id = owner();
+        setSyncError(null);
+        setSync("pending");
+        try {
+          await importItems(id, parsed);
+        } catch {
+          if (active.current) {
+            setSync("error");
+            setSyncError(
+              "Імпорт завершився не повністю. Вже збережені записи залишаються; файл можна імпортувати повторно.",
+            );
+          }
+          throw new Error(
+            "Не вдалося завершити імпорт. Перевір з'єднання та повтори спробу.",
           );
         }
-        throw new Error(
-          "Не вдалося завершити імпорт. Перевір з'єднання та повтори спробу.",
-        );
-      }
-    },
-  };
+      },
+    }),
+    [uid, libraryReady, settings, items, byKey, sync, syncError],
+  );
   return <AppState.Provider value={value}>{children}</AppState.Provider>;
 }
 export function useAppState() {

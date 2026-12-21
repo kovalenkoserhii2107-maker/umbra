@@ -1,6 +1,6 @@
-import { Suspense, lazy, type ReactNode } from "react";
+import { Suspense, lazy, memo, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   mediaOf,
   posterUrl,
@@ -28,6 +28,41 @@ const SteamAutoSync = lazy(() =>
   })),
 );
 
+/** How long a screen may take to fill in before its place is given up. */
+const HOLD_MS = 4_000;
+
+/**
+ * Back to a screen whose lists load again: the page is too short at first
+ * for its old place, so it is scrolled there as soon as it has grown enough.
+ * Any touch, wheel or key of the person ends it.
+ */
+function holdScroll(top: number) {
+  let holding = true;
+  const observer = new ResizeObserver(() => settle());
+  const events = ["pointerdown", "wheel", "touchstart", "keydown"] as const;
+  const end = () => {
+    if (!holding) return;
+    holding = false;
+    observer.disconnect();
+    window.clearTimeout(timer);
+    events.forEach((e) => window.removeEventListener(e, end));
+  };
+  const settle = () => {
+    const reach = document.documentElement.scrollHeight - window.innerHeight;
+    if (reach < top - 1) return;
+    window.scrollTo({ top, behavior: "auto" });
+    end();
+  };
+  const timer = window.setTimeout(end, HOLD_MS);
+  events.forEach((e) =>
+    window.addEventListener(e, end, { passive: true, once: true }),
+  );
+  observer.observe(document.documentElement);
+  observer.observe(document.body);
+  settle();
+  return Object.assign(end, { holding: () => holding });
+}
+
 export function Layout({
   children,
   bare = false,
@@ -38,11 +73,19 @@ export function Layout({
   const location = useLocation();
   const scrollY = useRef(new Map<string, number>());
   useTvScreenFocus(`${location.key} ${location.pathname}`);
-  useEffect(() => {
-    const saved = scrollY.current.get(location.key);
-    window.scrollTo({ top: saved ?? 0, behavior: "auto" });
+  useLayoutEffect(() => {
+    const saved = scrollY.current.get(location.key) ?? 0;
+    window.scrollTo({ top: saved, behavior: "auto" });
+    const stop = saved > 0 ? holdScroll(saved) : undefined;
+    // Read as the person scrolls: by the time the screen is replaced, the
+    // page may already be short and the browser may have moved it up.
+    const remember = () => {
+      if (!stop?.holding()) scrollY.current.set(location.key, window.scrollY);
+    };
+    window.addEventListener("scroll", remember, { passive: true });
     return () => {
-      scrollY.current.set(location.key, window.scrollY);
+      window.removeEventListener("scroll", remember);
+      stop?.();
     };
   }, [location.key]);
 
@@ -377,7 +420,8 @@ export function PersonLink({
   );
 }
 
-export function PosterCard({
+/** Memoized: the home screen holds hundreds of these. */
+export const PosterCard = memo(function PosterCard({
   item,
   type,
   layout = "row",
@@ -401,6 +445,7 @@ export function PosterCard({
             alt={titleOf(item)}
             className="aspect-[2/3] w-full object-cover"
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <div className="flex aspect-[2/3] items-end p-3 text-sm text-mute">
@@ -426,7 +471,7 @@ export function PosterCard({
       </div>
     </Link>
   );
-}
+});
 
 export function Row({
   title,
@@ -546,7 +591,7 @@ export function PlatformChip({ id }: { id: number }) {
  * opened again (Back to the feed) shows them at once instead of reloading.
  */
 const WARM_TTL = 5 * 60_000;
-const MAX_WARM = 64;
+const MAX_WARM = 160;
 const warmCache = new Map<string, { at: number; value: unknown }>();
 
 export function hasWarmCache(key: string): boolean {
@@ -566,12 +611,28 @@ function sameDeps(a: unknown[], b: unknown[]) {
   return a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 }
 
+/** Failed loads, tried again when the connection or the app comes back. */
+const failedLoads = new Set<() => void>();
+const RETRY_AFTER = 4_000;
+let watchingReturn = false;
+function watchReturn() {
+  if (watchingReturn || typeof window === "undefined") return;
+  watchingReturn = true;
+  const again = () => {
+    if (document.visibilityState !== "visible" || !navigator.onLine) return;
+    [...failedLoads].forEach((retry) => retry());
+  };
+  window.addEventListener("online", again);
+  document.addEventListener("visibilitychange", again);
+}
+
 export function useAsync<T>(
   fn: () => Promise<T>,
   deps: unknown[],
   cacheKey?: string,
 ) {
   const warm = cacheKey ? warmCache.get(cacheKey) : undefined;
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{
     deps: unknown[] | null;
     data: T | null;
@@ -583,6 +644,7 @@ export function useAsync<T>(
   );
 
   const matched = state.deps !== null && sameDeps(state.deps, deps);
+  const error = matched ? state.error : null;
 
   useEffect(() => {
     let alive = true;
@@ -612,16 +674,31 @@ export function useAsync<T>(
     return () => {
       alive = false;
     };
-  }, deps);
+  }, [...deps, attempt]);
+
+  // A failed load heals by itself: once the connection or the app is back.
+  useEffect(() => {
+    if (!error) return;
+    watchReturn();
+    const since = Date.now();
+    const retry = () => {
+      if (Date.now() - since > RETRY_AFTER) setAttempt((n) => n + 1);
+    };
+    failedLoads.add(retry);
+    return () => {
+      failedLoads.delete(retry);
+    };
+  }, [error, attempt]);
 
   return {
-    data: matched
-      ? state.data
-      : warm !== undefined
-        ? (warm.value as T)
-        : null,
-    error: matched ? state.error : null,
+    data: matched ? state.data : warm !== undefined ? (warm.value as T) : null,
+    error,
     loading: !matched && warm === undefined,
+    /** Loads again; after an error the screen shows it as loading. */
+    retry: () => {
+      setState((s) => (s.error ? { deps: null, data: null, error: null } : s));
+      setAttempt((n) => n + 1);
+    },
   };
 }
 
@@ -667,4 +744,3 @@ export {
   type GalleryImage,
   type ImageViewerProps,
 } from "./components/ImageViewer";
-

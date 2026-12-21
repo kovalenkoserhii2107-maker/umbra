@@ -12,7 +12,7 @@ import {
   tasteGenres,
   tasteSeed,
 } from "../lib/spotlight";
-import { loadShelf, shelfOrder, SHELVES } from "../lib/shelves";
+import { loadShelf, shelfOrder, type ShelfId } from "../lib/shelves";
 import { loadMdbList, mdbShelfLists } from "../lib/mdblist";
 import { isFresh, picksAsItems, useAllPicks, usePicks } from "../lib/picks";
 import { localIso } from "../lib/releases";
@@ -54,6 +54,57 @@ function useFeed(id: FeedId, seed?: { type: MediaType; id: number }) {
     [id, seed?.type, seed?.id],
     key,
   );
+}
+
+/** Loaded shelves, kept while the app is open. */
+const shelfPages = new Map<string, { at: number; items: TmdbItem[] }>();
+const SHELF_FRESH = 30 * 60_000;
+
+/**
+ * Shelves appear from the top down as they load: one that is slow does not
+ * hold back those above it, and none slips in above where the person is.
+ */
+function useShelves(order: ShelfId[]): Partial<Record<string, TmdbItem[]>> {
+  const key = order.join();
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    let timer = 0;
+    // Several at once, not a redraw for each.
+    const show = () => {
+      if (!alive || timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        setVersion((n) => n + 1);
+      }, 300);
+    };
+    for (const id of order) {
+      const kept = shelfPages.get(id);
+      if (kept && Date.now() - kept.at < SHELF_FRESH) continue;
+      void loadShelf(id)
+        .then((page) =>
+          shelfPages.set(id, { at: Date.now(), items: page.results }),
+        )
+        // Left out this time; the next visit to the screen asks again.
+        .catch(() => {
+          if (!kept) shelfPages.set(id, { at: 0, items: [] });
+        })
+        .then(show);
+    }
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return useMemo(() => {
+    const out: Partial<Record<string, TmdbItem[]>> = {};
+    for (const id of order) {
+      const kept = shelfPages.get(id);
+      if (!kept) break;
+      out[id] = kept.items;
+    }
+    return out;
+  }, [key, version]);
 }
 
 const feedRow = (id: FeedId, data: { results: TmdbItem[] } | null): CardRow => {
@@ -102,22 +153,9 @@ export function TvHome() {
     [seed?.type, seed?.id],
     `tv:recs:${seed?.type ?? ""}:${seed?.id ?? ""}`,
   );
-  // Genre and theme shelves: one low-priority batch, after the top rails.
-  const shelves = useAsync(
-    async () => {
-      const pages = await Promise.all(
-        SHELVES.map((x) =>
-          loadShelf(x.id).then(
-            (page) => [x.id, page.results] as const,
-            () => [x.id, [] as TmdbItem[]] as const,
-          ),
-        ),
-      );
-      return Object.fromEntries(pages) as Record<string, TmdbItem[]>;
-    },
-    [],
-    "tv:shelves",
-  );
+  // Genre and theme shelves, after the top rails, in the order they stand.
+  const order = shelfOrder(forYou.data ? tasteGenres(forYou.data.recs) : null);
+  const shelves = useShelves(order.map((x) => x.id));
   // Popular public lists from MDBList, with their first page.
   const mdbLists = useAsync(
     async () => {
@@ -232,13 +270,11 @@ export function TvHome() {
       feedRow("airing", airing.data),
       feedRow("recs", recs.data),
       ...withLists(
-        shelfOrder(forYou.data ? tasteGenres(forYou.data.recs) : null).map(
-          (shelf): CardRow => ({
-            key: shelf.id,
-            title: shelf.title,
-            cards: cardsOf(shelves.data?.[shelf.id] ?? [], shelf.type),
-          }),
-        ),
+        order.map((shelf): CardRow => ({
+          key: shelf.id,
+          title: shelf.title,
+          cards: cardsOf(shelves[shelf.id] ?? [], shelf.type),
+        })),
         (mdbLists.data ?? []).map(([list, items]): CardRow => ({
           key: `mdb-${list.id}`,
           title: `${list.name} · MDBList`,
@@ -262,7 +298,7 @@ export function TvHome() {
     airing.data,
     recs.data,
     forYou.data,
-    shelves.data,
+    shelves,
     mdbLists.data,
     upcoming.data,
     upcomingTv.data,

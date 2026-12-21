@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseImport, parseItem } from "../../src/lib/library";
+import {
+  parseImport,
+  parseItem,
+  reuseItems,
+  type LibraryItem,
+} from "../../src/lib/library";
 const item = {
   id: 1,
   type: "movie",
@@ -48,4 +53,35 @@ describe("library validation and migration", () => {
     expect(() =>
       parseImport(JSON.stringify({ version: 2, items: [item] })),
     ).toThrow());
+});
+
+describe("the library's objects between snapshots", () => {
+  const item = (id: number, patch = {}) =>
+    ({
+      id,
+      type: "movie",
+      title: `t${id}`,
+      poster: "",
+      year: "2020",
+      status: "watched",
+      rating: 7,
+      note: "",
+      updatedAt: id,
+      ...patch,
+    }) as LibraryItem;
+  it("stay the same when nothing changed, and only the changed one is new", () => {
+    const prev = [item(1), item(2)];
+    expect(reuseItems(prev, [item(1), item(2)])).toBe(prev);
+    const next = reuseItems(prev, [item(1), item(2, { rating: 8 })]);
+    expect(next).not.toBe(prev);
+    expect(next[0]).toBe(prev[0]);
+    expect(next[1].rating).toBe(8);
+    expect(reuseItems(prev, [item(2), item(1)]).map((x) => x.id)).toEqual([
+      2, 1,
+    ]);
+    expect(reuseItems(prev, [item(1)])).toHaveLength(1);
+    expect(reuseItems(prev, [item(1), item(2, { season: 1 })])[1].season).toBe(
+      1,
+    );
+  });
 });

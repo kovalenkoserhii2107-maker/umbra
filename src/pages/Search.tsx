@@ -359,7 +359,7 @@ export function SearchPage() {
         ? [
             {
               key: "svc",
-              label: "На моих сервисах",
+              label: "На моїх сервісах",
               clear: () => setFilters((f) => ({ ...f, services: false })),
             },
           ]
@@ -429,6 +429,8 @@ export function SearchPage() {
     const run = ++generation.current;
     if (!q) {
       setFound(null);
+      // The search it cut short no longer ends the spinner.
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -444,10 +446,12 @@ export function SearchPage() {
   useEffect(() => {
     if (q || !filtered) {
       setBrowse(null);
+      if (!q) setLoading(false);
       return;
     }
     let alive = true;
     setLoading(true);
+    setError(null);
     catalog
       .browseFiltered(filters, 1, where)
       .then(
@@ -487,9 +491,14 @@ export function SearchPage() {
     [found, filters, kind, get],
   );
 
+  // A page asked for one set of filters must not land in another's list.
+  const browsing = useRef(browseKey);
+  browsing.current = browseKey;
+
   async function loadMore() {
     if (loading) return;
     const run = generation.current;
+    const filtersThen = browseKey;
     if (found && found.page < found.pages) {
       setLoading(true);
       try {
@@ -516,27 +525,42 @@ export function SearchPage() {
       } catch (e) {
         if (run === generation.current) setError((e as Error).message);
       } finally {
-        setLoading(false);
+        // A newer search has a spinner of its own.
+        if (run === generation.current) setLoading(false);
       }
     } else if (!q && browse && browse.page < browse.pages) {
+      const stale = () =>
+        run !== generation.current || filtersThen !== browsing.current;
       setLoading(true);
+      setError(null);
       try {
         const data = await catalog.browseFiltered(
           filters,
           browse.page + 1,
           where,
         );
+        if (stale()) return;
         setBrowse((b) =>
           b
             ? {
-                items: [...b.items, ...data.results],
+                items: [
+                  ...b.items,
+                  ...data.results.filter(
+                    (x) =>
+                      !b.items.some(
+                        (y) => y.id === x.id && y.media_type === x.media_type,
+                      ),
+                  ),
+                ],
                 page: data.page,
                 pages: data.total_pages,
               }
             : b,
         );
+      } catch (e) {
+        if (!stale()) setError((e as Error).message);
       } finally {
-        setLoading(false);
+        if (!stale()) setLoading(false);
       }
     }
   }

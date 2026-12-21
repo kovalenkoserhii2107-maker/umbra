@@ -107,9 +107,7 @@ export function TvTitle() {
   if (query.error)
     return (
       <Stage>
-        <p className="absolute left-12 top-24 text-mute">
-          Не вдалося відкрити картку. Натисни «Назад».
-        </p>
+        <TitleError onRetry={query.retry} />
       </Stage>
     );
   if (!item || item.id !== Number(id))
@@ -125,6 +123,18 @@ export function TvTitle() {
       </Stage>
     );
   return <TitleView key={`${media}-${id}`} item={item} media={media} />;
+}
+
+function TitleError({ onRetry }: { onRetry: () => void }) {
+  useLanes([{ key: "retry", size: 1, onSelect: onRetry }], { lane: "retry" });
+  return (
+    <div className="absolute left-12 top-24">
+      <p className="mb-5 text-[17px] text-mute">
+        Не вдалося відкрити картку. Перевір інтернет.
+      </p>
+      <Pill focused>Повторити</Pill>
+    </div>
+  );
 }
 
 function TitleView({ item, media }: { item: Show; media: MediaType }) {
@@ -311,7 +321,9 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
     .sort((a, b) => Number(!!a.iso_639_1) - Number(!!b.iso_639_1))
     .slice(0, 16);
   const facts = detailRows(item, media, omdb.data ?? null, settings.region);
-  const reviewList = (reviews.data?.results ?? []).slice(0, 8) as Review[];
+  const reviewList = (reviews.data?.results ?? [])
+    .filter((r) => typeof r.content === "string")
+    .slice(0, 8) as Review[];
   const parts = cardsOf(
     [...(collection.data?.parts ?? [])]
       .filter((p) => p.id !== item.id)
@@ -439,7 +451,7 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
     years(item, media),
     media === "tv"
       ? item.number_of_seasons
-        ? `${item.number_of_seasons} ${plural(item.number_of_seasons, "сезон", "сезона", "сезонов")}`
+        ? `${item.number_of_seasons} ${plural(item.number_of_seasons, "сезон", "сезони", "сезонів")}`
         : null
       : runtimeLabel(item.runtime),
     (item.genres ?? [])

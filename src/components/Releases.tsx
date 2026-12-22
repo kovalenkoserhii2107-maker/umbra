@@ -1,12 +1,7 @@
 import { useEffect, useState } from "react";
-import {
-  ApiError,
-  apiHealth,
-  apiUrl,
-  torrents,
-  type TorrentSummary,
-} from "../lib/api";
+import { ApiError, apiHealth, apiUrl, type TorrentSummary } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { loadReleases } from "../lib/releasesDirect";
 import {
   SOURCE_LABEL,
   groupReleases,
@@ -59,7 +54,7 @@ export function useReleases(
       if (!(await parserReady()) || !alive) return;
       setState({ status: "loading" });
       try {
-        const data = await torrents(type, id, q);
+        const data = await loadReleases(type, id, q);
         if (alive) setState({ status: "ready", data });
       } catch (error) {
         const code = error instanceof ApiError ? error.code : "network";

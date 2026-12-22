@@ -526,3 +526,7 @@ export const torrents = async (
     await signedInHeaders(),
     25_000,
   );
+
+/** The public parser the app may ask itself; "" when there is none. */
+export const torrentParser = async () =>
+  call<{ url: string }>("/torrents/parser", await signedInHeaders());

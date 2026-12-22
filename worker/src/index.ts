@@ -25,7 +25,7 @@ import {
   register,
   token,
 } from "./mcpAuth";
-import { parserUrl, torrentsFor } from "./torrents";
+import { parserUrl, publicParser, torrentsFor } from "./torrents";
 import { INVITE_UID, inviteResponse, shareResponse } from "./share";
 import { verifySteamLogin } from "./steam";
 import { steamApp } from "./steamStore";
@@ -231,7 +231,7 @@ async function route(
   }
   // Releases on the trackers: only for the accounts listed in TORRENT_USERS.
   const torrents = path.match(/^\/torrents\/(movie|tv)\/(\d{1,10})$/);
-  if (torrents && request.method === "GET") {
+  if (request.method === "GET" && (torrents || path === "/torrents/parser")) {
     const user = await signedIn(request, deps);
     const allowed = (deps.env.TORRENT_USERS || "")
       .split(",")
@@ -239,6 +239,7 @@ async function route(
       .filter(Boolean);
     if (!user.email || !allowed.includes(user.email))
       throw new ApiError(403, "torrents_private", "Not for this account");
+    if (!torrents) return json({ url: publicParser(deps.env) });
     const year = Number(url.searchParams.get("year")) || null;
     return new Response(
       await torrentsFor(deps, {

@@ -1,4 +1,4 @@
-import type { Deps } from "./env";
+import type { Deps, Env } from "./env";
 import { ApiError, bump, cached } from "./http";
 
 /*
@@ -199,6 +199,10 @@ export function summarize(releases: Release[]): TorrentSummary {
   };
 }
 
+/** An own parser from the secrets, else the public one. */
+export const parserUrl = (env: Env) =>
+  (env.JACKETT_URL || env.TORRENT_PARSER_URL || "").trim().replace(/\/+$/, "");
+
 export async function torrentsFor(
   deps: Deps,
   q: {
@@ -209,7 +213,7 @@ export async function torrentsFor(
     year: number | null;
   },
 ): Promise<string> {
-  const base = (deps.env.JACKETT_URL || "").trim().replace(/\/+$/, "");
+  const base = parserUrl(deps.env);
   if (!/^https:\/\//.test(base))
     throw new ApiError(503, "torrents_not_configured", "No parser address");
   const key = `torrents/${q.type}/${q.id}`;

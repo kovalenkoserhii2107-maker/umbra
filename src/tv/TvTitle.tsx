@@ -10,6 +10,7 @@ import {
   bestPick,
   qualityLabel,
   releaseVoices,
+  sharing,
   sizeLabel,
   speedOf,
 } from "../lib/torrents";
@@ -543,7 +544,7 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
                 .join(" "),
               sizeLabel(pick.size),
               releaseVoices(pick).join(", "),
-              speedOf(pick.seeders).label,
+              `${speedOf(pick.seeders).label}, ${sharing(pick.seeders)}`,
             ]
               .filter(Boolean)
               .join(" · ")

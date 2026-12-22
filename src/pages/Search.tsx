@@ -907,7 +907,7 @@ export function SearchPage() {
         </div>
       ) : null}
 
-      {found && found.used !== splitYear(q).text ? (
+      {q && found && found.used !== splitYear(q).text ? (
         <p className="mt-4 text-sm text-mute">
           Показано результати для «
           <button

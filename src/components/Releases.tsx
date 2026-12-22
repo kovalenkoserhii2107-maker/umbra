@@ -10,7 +10,6 @@ import {
 import { useAuth } from "../lib/auth";
 import { loadReleases } from "../lib/releasesDirect";
 import { groupsOf } from "../../worker/src/torrentParse";
-import { plural } from "../lib/format";
 import {
   SOURCE_LABEL,
   bestPick,
@@ -19,6 +18,7 @@ import {
   qualityLabel,
   releaseVoices,
   sizeLabel,
+  sharing,
   sizeRange,
   speedOf,
 } from "../lib/torrents";
@@ -163,23 +163,28 @@ export function Releases({
   );
 }
 
-/** Three bars, as of a phone's signal: how fast it will load. */
+/** Three bars, as of a phone's signal: how fast it will load, and why. */
 function Signal({ seeders }: { seeders: number }) {
   const { label, level } = speedOf(seeders);
   const color =
     level === 3 ? "bg-ok" : level === 2 ? "bg-accent" : "bg-[#f7768e]";
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-mute">
-      <span aria-hidden="true" className="flex items-end gap-0.5">
-        {[1, 2, 3].map((n) => (
-          <span
-            key={n}
-            className={`w-1 rounded-sm ${n <= level ? color : "bg-hairline"}`}
-            style={{ height: 3 + n * 3 }}
-          />
-        ))}
+    <span className="shrink-0 whitespace-nowrap text-right text-xs text-mute">
+      <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden="true" className="flex items-end gap-0.5">
+          {[1, 2, 3].map((n) => (
+            <span
+              key={n}
+              className={`w-1 rounded-sm ${n <= level ? color : "bg-hairline"}`}
+              style={{ height: 3 + n * 3 }}
+            />
+          ))}
+        </span>
+        {label}
       </span>
-      {label}
+      {seeders ? (
+        <span className="mt-0.5 block">{sharing(seeders)}</span>
+      ) : null}
     </span>
   );
 }
@@ -194,7 +199,7 @@ function Best({ release: r }: { release: Release }) {
   return (
     <div className="bg-accent/10 p-4">
       <p className="text-xs text-accent">Найкращий варіант</p>
-      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3">
+      <div className="mt-1 flex items-start justify-between gap-x-3">
         <p className="text-xl font-medium tracking-tight">
           {[qualityLabel(r.quality), picture].filter(Boolean).join(" ")}
           {r.size ? (
@@ -216,11 +221,7 @@ function Best({ release: r }: { release: Release }) {
         </div>
       ) : null}
       <p className="mt-2.5 text-xs text-mute">
-        {[
-          r.source ? SOURCE_LABEL[r.source] : null,
-          r.tracker,
-          `${r.seeders} ${plural(r.seeders, "роздає", "роздають", "роздають")}`,
-        ]
+        {[r.source ? SOURCE_LABEL[r.source] : null, r.tracker]
           .filter(Boolean)
           .join(" · ")}
       </p>
@@ -285,26 +286,28 @@ function QualityLine({
         <ul className="space-y-3 px-4 pb-4">
           {releases.map((r, i) => (
             <li key={`${r.tracker}-${r.title}-${i}`} title={r.title}>
-              <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span>
-                  {[
-                    sizeLabel(r.size),
-                    r.source ? SOURCE_LABEL[r.source] : null,
-                    hdrLabel({ dv: r.hdr === "dv", hdr: r.hdr !== null }),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "Роздача"}
-                </span>
+              <div className="flex items-start justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <span>
+                    {[
+                      sizeLabel(r.size),
+                      r.source ? SOURCE_LABEL[r.source] : null,
+                      hdrLabel({ dv: r.hdr === "dv", hdr: r.hdr !== null }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Роздача"}
+                  </span>
+                  <p className="mt-0.5 text-xs leading-5 text-mute">
+                    {[...r.voices, r.subtitles ? "субтитри" : null]
+                      .filter(Boolean)
+                      .join(", ") || "Мова не вказана"}
+                    {r.tracker ? (
+                      <span className="text-dim"> · {r.tracker}</span>
+                    ) : null}
+                  </p>
+                </div>
                 <Signal seeders={r.seeders} />
               </div>
-              <p className="mt-0.5 text-xs leading-5 text-mute">
-                {[...r.voices, r.subtitles ? "субтитри" : null]
-                  .filter(Boolean)
-                  .join(", ") || "Мова не вказана"}
-                {r.tracker ? (
-                  <span className="text-dim"> · {r.tracker}</span>
-                ) : null}
-              </p>
             </li>
           ))}
           {g.count > releases.length ? (

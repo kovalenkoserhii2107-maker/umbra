@@ -116,13 +116,12 @@ test("the film page shows releases: quality, HDR, voices, seeders", async ({
   // The one to take, then a line for each quality.
   await expect(block.getByText("Найкращий варіант")).toBeVisible();
   await expect(block.getByText("4K Dolby Vision · 80 ГБ")).toBeVisible();
-  await expect(
-    block.getByText("Remux · RuTracker · 120 роздають"),
-  ).toBeVisible();
+  await expect(block.getByText("120 роздають").first()).toBeVisible();
   const hd = block.getByRole("button", { name: /1080p/ });
   await expect(hd).toContainText("12 ГБ");
   await expect(hd).toContainText("Закадрова озвучка");
   await expect(hd).toContainText("швидко");
+  await expect(hd).toContainText("300 роздають");
   await expect(block.getByText("LostFilm, субтитри")).toHaveCount(0);
   await hd.click();
   await expect(block.getByText("LostFilm, субтитри")).toBeVisible();
@@ -197,9 +196,8 @@ test("a parser that turns the server away is asked by the device itself", async 
     has: page.getByRole("heading", { name: "Роздачі" }),
   });
   await expect(block.getByText("1080p · 30 ГБ")).toBeVisible();
-  await expect(
-    block.getByText("Remux · rutracker · 44 роздають"),
-  ).toBeVisible();
+  await expect(block.getByText("Remux · rutracker")).toBeVisible();
+  await expect(block.getByText("44 роздають").first()).toBeVisible();
   expect(asked).toEqual(["Split 2016"]);
   // Facts only: no magnet on the page or kept on the device.
   expect(await page.content()).not.toContain("SECRETHASH");

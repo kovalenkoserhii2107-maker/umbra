@@ -1,4 +1,5 @@
 import type { QualityGroup, Release } from "./api";
+import { plural } from "./format";
 
 /** Plain words for releases on the trackers (components/Releases). */
 
@@ -41,6 +42,10 @@ export function speedOf(seeders: number): Speed {
   if (seeders > 0) return { label: "повільно", level: 1 };
   return { label: "ніхто не роздає", level: 0 };
 }
+
+/** "24 роздають". */
+export const sharing = (seeders: number) =>
+  `${seeders} ${plural(seeders, "роздає", "роздають", "роздають")}`;
 
 /** The languages of a line, the most wanted first. */
 export function groupVoices(

@@ -4,6 +4,7 @@ import {
   groupVoices,
   ofQuality,
   qualityLabel,
+  sharing,
   sizeLabel,
   sizeRange,
   speedOf,
@@ -94,6 +95,11 @@ describe("releases in the title card", () => {
     expect(sizeLabel(700 * 1024 ** 2)).toBe("700 МБ");
     expect(sizeRange(0.7 * GB, 6 * GB)).toBe("717 МБ – 6.0 ГБ");
     expect(sizeRange(0, 0)).toBe("");
+    expect([1, 21, 24].map(sharing)).toEqual([
+      "1 роздає",
+      "21 роздає",
+      "24 роздають",
+    ]);
     expect([50, 10, 1, 0].map((n) => speedOf(n).label)).toEqual([
       "швидко",
       "нормально",

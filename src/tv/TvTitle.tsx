@@ -6,7 +6,14 @@ import { profileUrl } from "../lib/catalog";
 import { plural, runtimeLabel, yearOf } from "../lib/format";
 import { fetchCriticScores, fetchImdbRating } from "../lib/ratings";
 import { fetchMdbScores, mdbTiles } from "../lib/mdblist";
-import { qualityLabel } from "../lib/torrents";
+import {
+  bestPick,
+  qualityLabel,
+  releaseVoices,
+  sharing,
+  sizeLabel,
+  speedOf,
+} from "../lib/torrents";
 import { useReleases } from "../components/Releases";
 import { fetchOmdbInfo } from "../lib/omdb";
 import {
@@ -519,21 +526,29 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
   );
   const stars = (item.credits?.cast ?? []).slice(0, 3).map((c) => c.name);
   const awards = awardsLabel(omdb.data?.awards);
+  // In plain words, as on the phone: the best one, its language and speed.
+  const pick =
+    releases.status === "ready" ? bestPick(releases.data.releases) : null;
   const releaseLine =
-    releases.status === "ready" && releases.data.count
-      ? [
-          releases.data.camOnly
-            ? "лише екранки"
-            : releases.data.best
-              ? `до ${qualityLabel(releases.data.best)}`
-              : null,
-          releases.data.dv ? "Dolby Vision" : releases.data.hdr ? "HDR" : null,
-          releases.data.voices.slice(0, 3).join(", ") || null,
-          `▲ ${releases.data.maxSeeders}`,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : null;
+    releases.status !== "ready" || !releases.data.count
+      ? null
+      : releases.data.camOnly
+        ? "лише екранки"
+        : pick
+          ? [
+              [
+                qualityLabel(pick.quality),
+                pick.hdr === "dv" ? "Dolby Vision" : pick.hdr ? "HDR" : null,
+              ]
+                .filter(Boolean)
+                .join(" "),
+              sizeLabel(pick.size),
+              releaseVoices(pick).join(", "),
+              `${speedOf(pick.seeders).label}, ${sharing(pick.seeders)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : "зараз ніхто не роздає";
   const friendList = [...(friendRows.data ?? [])].sort(byInterest).slice(0, 4);
 
   // Buttons and the rating keep the description in view; rows below take

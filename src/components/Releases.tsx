@@ -1,12 +1,26 @@
 import { useEffect, useState } from "react";
-import { ApiError, apiHealth, apiUrl, type TorrentSummary } from "../lib/api";
+import {
+  ApiError,
+  apiHealth,
+  apiUrl,
+  type QualityGroup,
+  type Release,
+  type TorrentSummary,
+} from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { loadReleases } from "../lib/releasesDirect";
+import { groupsOf } from "../../worker/src/torrentParse";
 import {
   SOURCE_LABEL,
-  groupReleases,
+  bestPick,
+  groupVoices,
+  ofQuality,
   qualityLabel,
+  releaseVoices,
   sizeLabel,
+  sharing,
+  sizeRange,
+  speedOf,
 } from "../lib/torrents";
 
 /*
@@ -71,11 +85,11 @@ export function useReleases(
   return state;
 }
 
-import { Aside, Section } from "./TitleDetails";
+import { Section } from "./TitleDetails";
 
 /**
- * «Роздачі»: what releases exist and how good they are — quality, HDR,
- * voice-overs, size, seeders. Only for the accounts the worker allows.
+ * «Роздачі»: the one to take, then a line for each quality — size, language,
+ * speed — that opens into its releases. Only for the accounts the worker allows.
  */
 export function Releases({
   type,
@@ -91,7 +105,7 @@ export function Releases({
   year: number | null;
 }) {
   const state = useReleases(type, id, { title, original, year });
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
   if (state.status === "off") return null;
   if (state.status === "loading")
     return (
@@ -116,95 +130,193 @@ export function Releases({
         <p className="text-sm text-mute">Роздач поки не знайдено.</p>
       </Section>
     );
-  const chips = [
-    s.best ? `до ${qualityLabel(s.best)}` : null,
-    s.dv ? "Dolby Vision" : s.hdr ? "HDR" : null,
-    s.maxSeeders ? `до ${s.maxSeeders} сидів` : "без сидів",
-  ].filter(Boolean) as string[];
-  const groups = groupReleases(s.releases);
+  const groups = s.groups ?? groupsOf(s.releases);
+  const pick = bestPick(s.releases);
   return (
-    <Section title="Роздачі" aside={<Aside>{s.count} на трекерах</Aside>}>
-      <div className="rounded-2xl border border-hairline bg-card p-4">
+    <Section title="Роздачі">
+      <div className="overflow-hidden rounded-2xl border border-hairline bg-card">
         {s.camOnly ? (
-          <p className="mb-2 text-sm text-accent">
-            Поки що лише екранки — якісні роздачі з'являться після цифрового
+          <p className="p-4 text-sm text-accent">
+            Поки що лише екранки. Якісні роздачі з'являться після цифрового
             релізу.
           </p>
-        ) : null}
-        <div className="flex flex-wrap gap-1.5">
-          {chips.map((c) => (
+        ) : pick ? (
+          <Best release={pick} />
+        ) : (
+          <p className="p-4 text-sm text-mute">
+            Роздачі є, але зараз їх ніхто не роздає.
+          </p>
+        )}
+        {groups.map((g) => (
+          <QualityLine
+            key={g.quality ?? 0}
+            group={g}
+            open={open === (g.quality ?? 0)}
+            onToggle={() =>
+              setOpen(open === (g.quality ?? 0) ? null : (g.quality ?? 0))
+            }
+            releases={ofQuality(s.releases, g.quality)}
+          />
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+/** Three bars, as of a phone's signal: how fast it will load, and why. */
+function Signal({ seeders }: { seeders: number }) {
+  const { label, level } = speedOf(seeders);
+  const color =
+    level === 3 ? "bg-ok" : level === 2 ? "bg-accent" : "bg-[#f7768e]";
+  return (
+    <span className="shrink-0 whitespace-nowrap text-right text-xs text-mute">
+      <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden="true" className="flex items-end gap-0.5">
+          {[1, 2, 3].map((n) => (
             <span
-              key={c}
-              className="rounded-full bg-accent/15 px-2.5 py-1 font-mono text-[11px] text-accent"
-            >
-              {c}
-            </span>
+              key={n}
+              className={`w-1 rounded-sm ${n <= level ? color : "bg-hairline"}`}
+              style={{ height: 3 + n * 3 }}
+            />
           ))}
-          {s.voices.slice(0, 5).map((v) => (
+        </span>
+        {label}
+      </span>
+      {seeders ? (
+        <span className="mt-0.5 block">{sharing(seeders)}</span>
+      ) : null}
+    </span>
+  );
+}
+
+const hdrLabel = (x: { dv: boolean; hdr: boolean }) =>
+  x.dv ? "Dolby Vision" : x.hdr ? "HDR" : null;
+
+/** What to take, in one look. */
+function Best({ release: r }: { release: Release }) {
+  const voices = [...releaseVoices(r), ...(r.subtitles ? ["Субтитри"] : [])];
+  const picture = hdrLabel({ dv: r.hdr === "dv", hdr: r.hdr !== null });
+  return (
+    <div className="bg-accent/10 p-4">
+      <p className="text-xs text-accent">Найкращий варіант</p>
+      <div className="mt-1 flex items-start justify-between gap-x-3">
+        <p className="text-xl font-medium tracking-tight">
+          {[qualityLabel(r.quality), picture].filter(Boolean).join(" ")}
+          {r.size ? (
+            <span className="text-mute"> · {sizeLabel(r.size)}</span>
+          ) : null}
+        </p>
+        <Signal seeders={r.seeders} />
+      </div>
+      {voices.length ? (
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {voices.map((v) => (
             <span
               key={v}
-              className="rounded-full border border-hairline px-2.5 py-1 text-[11px] text-mute"
+              className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-ink"
             >
               {v}
             </span>
           ))}
         </div>
-        <div className="mt-3 space-y-3">
-          {groups.map((g) => {
-            const list = open ? g.releases : g.releases.slice(0, 3);
-            return (
-              <div key={g.quality ?? 0}>
-                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-dim">
-                  {qualityLabel(g.quality)} · {g.releases.length}
-                </p>
-                <ul className="mt-1 space-y-1.5">
-                  {list.map((r, i) => (
-                    <li
-                      key={`${r.tracker}-${r.title}-${i}`}
-                      className="text-xs leading-5"
-                      title={r.title}
-                    >
-                      <span className="text-ink">
-                        {[
-                          r.source ? SOURCE_LABEL[r.source] : null,
-                          r.hdr === "dv" ? "DV" : r.hdr ? "HDR" : null,
-                          sizeLabel(r.size),
-                          ...r.audio,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Роздача"}
-                      </span>
-                      <span className={r.seeders ? "text-ok" : "text-dim"}>
-                        {" "}
-                        ▲ {r.seeders}
-                      </span>
-                      <span className="text-dim">
-                        {r.tracker ? ` · ${r.tracker}` : ""}
-                      </span>
-                      {r.voices.length || r.subtitles ? (
-                        <span className="block text-mute">
-                          {[...r.voices, r.subtitles ? "субтитри" : null]
-                            .filter(Boolean)
-                            .join(", ")}
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
+      ) : null}
+      <p className="mt-2.5 text-xs text-mute">
+        {[r.source ? SOURCE_LABEL[r.source] : null, r.tracker]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+    </div>
+  );
+}
+
+/** One quality; a tap shows its releases. */
+function QualityLine({
+  group: g,
+  open,
+  onToggle,
+  releases,
+}: {
+  group: QualityGroup;
+  open: boolean;
+  onToggle: () => void;
+  releases: Release[];
+}) {
+  const voices = groupVoices(g);
+  return (
+    <div className="border-t border-hairline first:border-t-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left"
+      >
+        <span className="w-16 shrink-0">
+          <span className="block text-base font-medium">
+            {qualityLabel(g.quality)}
+          </span>
+          {hdrLabel(g) ? (
+            <span className="block text-[11px] leading-tight text-mute">
+              {hdrLabel(g)}
+            </span>
+          ) : null}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm">
+            {sizeRange(g.minSize, g.maxSize) || "розмір невідомий"}
+          </span>
+          <span className="block text-xs text-mute">
+            {voices.join(", ") || "Мова не вказана"}
+          </span>
+        </span>
+        <Signal seeders={g.seeders} />
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className={`h-4 w-4 shrink-0 text-dim transition-transform ${open ? "rotate-180" : ""}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {open ? (
+        <ul className="space-y-3 px-4 pb-4">
+          {releases.map((r, i) => (
+            <li key={`${r.tracker}-${r.title}-${i}`} title={r.title}>
+              <div className="flex items-start justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <span>
+                    {[
+                      sizeLabel(r.size),
+                      r.source ? SOURCE_LABEL[r.source] : null,
+                      hdrLabel({ dv: r.hdr === "dv", hdr: r.hdr !== null }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Роздача"}
+                  </span>
+                  <p className="mt-0.5 text-xs leading-5 text-mute">
+                    {[...r.voices, r.subtitles ? "субтитри" : null]
+                      .filter(Boolean)
+                      .join(", ") || "Мова не вказана"}
+                    {r.tracker ? (
+                      <span className="text-dim"> · {r.tracker}</span>
+                    ) : null}
+                  </p>
+                </div>
+                <Signal seeders={r.seeders} />
               </div>
-            );
-          })}
-        </div>
-        {groups.some((g) => g.releases.length > 3) ? (
-          <button
-            type="button"
-            onClick={() => setOpen(!open)}
-            className="mt-3 text-xs text-accent"
-          >
-            {open ? "Згорнути" : "Показати всі"}
-          </button>
-        ) : null}
-      </div>
-    </Section>
+            </li>
+          ))}
+          {g.count > releases.length ? (
+            <li className="text-xs text-dim">
+              і ще {g.count - releases.length}, де роздають менше
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+    </div>
   );
 }

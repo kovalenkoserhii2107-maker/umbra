@@ -24,6 +24,8 @@ export type Env = {
   MDBLIST_DAILY_LIMIT?: string;
   /** A Jackett-compatible parser (Jackett, Jacred), https://… */
   JACKETT_URL?: string;
+  /** The public parser of wrangler.toml, used when JACKETT_URL is not set. */
+  TORRENT_PARSER_URL?: string;
   /** Its key, when it asks for one. */
   JACKETT_API_KEY?: string;
   /** Comma-separated emails that see releases; empty — nobody. */

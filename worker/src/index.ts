@@ -25,7 +25,7 @@ import {
   register,
   token,
 } from "./mcpAuth";
-import { torrentsFor } from "./torrents";
+import { parserUrl, torrentsFor } from "./torrents";
 import { INVITE_UID, inviteResponse, shareResponse } from "./share";
 import { verifySteamLogin } from "./steam";
 import { steamApp } from "./steamStore";
@@ -80,7 +80,7 @@ function health(env: Env) {
       ai: Boolean(env.ANTHROPIC_API_KEY),
       mdblist: Boolean(env.MDBLIST_API_KEY),
       mcp: Boolean(env.FIREBASE_SERVICE_ACCOUNT && env.TMDB_KEY),
-      torrents: Boolean(env.JACKETT_URL && env.TORRENT_USERS),
+      torrents: Boolean(parserUrl(env) && env.TORRENT_USERS),
     },
   };
 }

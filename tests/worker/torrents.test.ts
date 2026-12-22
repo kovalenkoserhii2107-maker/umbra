@@ -225,6 +225,12 @@ describe("releases on the trackers", () => {
   it("is off without an address or a list of accounts, and stops at the cap", async () => {
     const none = setup({ JACKETT_URL: "" });
     expect((await none.send(DUNE, await token())).status).toBe(503);
+    // The public parser stands in for a missing address of one's own.
+    const shared = setup({
+      JACKETT_URL: "",
+      TORRENT_PARSER_URL: "https://public.example",
+    });
+    expect((await shared.send(DUNE, await token())).status).toBe(200);
     const health = (await (
       await setup({ TORRENT_USERS: "" }).send("/health")
     ).json()) as {

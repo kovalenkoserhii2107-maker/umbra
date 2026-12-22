@@ -83,8 +83,79 @@ export type TorrentSummary = {
   camOnly: boolean;
   maxSeeders: number;
   voices: string[];
+  /** Every release found, by quality, best first. */
+  groups: QualityGroup[];
+  /** The most seeded ones of each quality. */
   releases: Release[];
 };
+
+/** What there is in one quality: a line of the title card. */
+export type QualityGroup = {
+  /** 2160, 1080, 720; null — lower or not told. */
+  quality: number | null;
+  count: number;
+  seeders: number;
+  minSize: number;
+  maxSize: number;
+  hdr: boolean;
+  dv: boolean;
+  ukrainian: boolean;
+  dubbed: boolean;
+  /** Some other voice-over. */
+  voiced: boolean;
+};
+
+const UKRAINIAN = "Українська";
+const DUBBED = "Дубляж";
+
+const tier = (r: Release) => ((r.quality ?? 0) >= 720 ? r.quality : null);
+
+function byTier(releases: Release[]) {
+  const map = new Map<number | null, Release[]>();
+  for (const r of releases) map.set(tier(r), [...(map.get(tier(r)) ?? []), r]);
+  return [...map]
+    .sort((a, b) => (b[0] ?? 0) - (a[0] ?? 0))
+    .map(
+      ([quality, list]) =>
+        [quality, [...list].sort((a, b) => b.seeders - a.seeders)] as const,
+    );
+}
+
+/** Lines of the title card; what nobody shares counts only when all is so. */
+export function groupsOf(releases: Release[]): QualityGroup[] {
+  // A camera copy named 1080p is not 1080p, once there is anything better.
+  const real = releases.filter((r) => r.source !== "cam");
+  return byTier(real.length ? real : releases).map(([quality, list]) => {
+    const alive = list.filter((r) => r.seeders > 0);
+    const use = alive.length ? alive : list;
+    const sizes = use.map((r) => r.size).filter((x) => x > 0);
+    return {
+      quality,
+      count: list.length,
+      seeders: use[0]?.seeders ?? 0,
+      minSize: sizes.length ? Math.min(...sizes) : 0,
+      maxSize: sizes.length ? Math.max(...sizes) : 0,
+      hdr: use.some((r) => r.hdr),
+      dv: use.some((r) => r.hdr === "dv"),
+      ukrainian: use.some((r) => r.voices.includes(UKRAINIAN)),
+      dubbed: use.some((r) => r.voices.includes(DUBBED)),
+      voiced: use.some((r) =>
+        r.voices.some((v) => v !== UKRAINIAN && v !== DUBBED),
+      ),
+    };
+  });
+}
+
+/** Of each quality: the most seeded, and the most seeded in Ukrainian. */
+function shortlist(releases: Release[]) {
+  return byTier(releases).flatMap(([, list]) => {
+    const top = list.slice(0, 8);
+    const own = list
+      .filter((r) => r.voices.includes(UKRAINIAN) && !top.includes(r))
+      .slice(0, 3);
+    return [...top, ...own];
+  });
+}
 
 type Raw = Record<string, unknown>;
 
@@ -99,7 +170,10 @@ const VOICES: Array<[RegExp, string]> = [
   [/\bmvo\b|многоголос|багатоголос/i, "Багатоголосий"],
   [/\bdvo\b|двухголос|двоголос/i, "Двоголосий"],
   [/\bavo\b|авторск|одноголос/i, "Авторський"],
-  [/\bukr\b|украин|україн|\bua\b/i, "Українська"],
+  [
+    /(^|[^a-z])(\d ?x ?)?ukr(ainian)?([^a-z]|$)|украин|україн|\bua\b/i,
+    "Українська",
+  ],
   [/lostfilm/i, "LostFilm"],
   [/hdrezka|rezka/i, "HDRezka"],
   [/newstudio/i, "NewStudio"],
@@ -164,7 +238,12 @@ export function parseRelease(raw: Raw): Release {
                   ? "cam"
                   : null;
   const voices = new Set<string>();
-  for (const [re, name] of VOICES) if (re.test(title)) voices.add(name);
+  // «Sub (Rus, Ukr, Eng)» names the subtitles, not the voices.
+  const spoken = title.replace(
+    /(\bsubs?\b|\bsubtitles?\b|субтитр\S*)[^|\]]*/gi,
+    " ",
+  );
+  for (const [re, name] of VOICES) if (re.test(spoken)) voices.add(name);
   const extra = info.voices;
   if (Array.isArray(extra))
     for (const v of extra)
@@ -211,9 +290,6 @@ export function matches(
 }
 
 export function summarize(releases: Release[]): TorrentSummary {
-  const sorted = [...releases].sort(
-    (a, b) => (b.quality ?? 0) - (a.quality ?? 0) || b.seeders - a.seeders,
-  );
   const alive = releases.filter((r) => r.seeders > 0);
   const voices = new Map<string, number>();
   for (const r of alive)
@@ -232,6 +308,7 @@ export function summarize(releases: Release[]): TorrentSummary {
       .sort((a, b) => b[1] - a[1])
       .map(([v]) => v)
       .slice(0, 8),
-    releases: sorted.slice(0, 40),
+    groups: groupsOf(releases),
+    releases: shortlist(releases),
   };
 }

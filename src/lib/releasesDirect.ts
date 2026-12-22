@@ -12,7 +12,7 @@ import { readStorage, writeStorage } from "./storage";
  * does. Only for the accounts the worker allows: it gives the address.
  */
 
-const KEY = "umbra.releases.v1";
+const KEY = "umbra.releases.v2";
 const TTL = 6 * 3600_000;
 const MAX_KEPT = 40;
 

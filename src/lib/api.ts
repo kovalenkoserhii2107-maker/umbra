@@ -1,3 +1,5 @@
+import type { TorrentSummary } from "../../worker/src/torrentParse";
+
 /**
  * Client for the Umbra API worker (worker/), which holds the keys for IGDB,
  * Twitch, IsThereAnyDeal, OpenCritic and Steam. Its address comes from the
@@ -477,40 +479,11 @@ export async function connectAnswer(r: string, allow: boolean) {
 
 // ---- Releases on the trackers (worker/src/torrents.ts), own account only ----
 
-export type Release = {
-  title: string;
-  tracker: string;
-  size: number;
-  seeders: number;
-  peers: number;
-  date: string | null;
-  quality: number | null;
-  hdr: "dv" | "hdr" | null;
-  source:
-    | "remux"
-    | "bluray"
-    | "bdrip"
-    | "web-dl"
-    | "webrip"
-    | "hdtv"
-    | "dvd"
-    | "cam"
-    | null;
-  voices: string[];
-  subtitles: boolean;
-  audio: string[];
-};
-
-export type TorrentSummary = {
-  count: number;
-  best: number | null;
-  hdr: boolean;
-  dv: boolean;
-  camOnly: boolean;
-  maxSeeders: number;
-  voices: string[];
-  releases: Release[];
-};
+export type {
+  QualityGroup,
+  Release,
+  TorrentSummary,
+} from "../../worker/src/torrentParse";
 
 export const torrents = async (
   type: "movie" | "tv",

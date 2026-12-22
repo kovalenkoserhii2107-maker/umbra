@@ -222,6 +222,21 @@ describe("releases on the trackers", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("gives the public parser's address to the allowed account only, never an own one", async () => {
+    const env = {
+      JACKETT_URL: "",
+      TORRENT_PARSER_URL: "https://public.example/",
+    };
+    const ok = await setup(env).send("/torrents/parser", await token());
+    expect(await ok.json()).toEqual({ url: "https://public.example" });
+    const own = await setup().send("/torrents/parser", await token());
+    expect(await own.json()).toEqual({ url: "" });
+    const stranger = setup({ ...env, TORRENT_USERS: "other@example.com" });
+    expect(
+      (await stranger.send("/torrents/parser", await token())).status,
+    ).toBe(403);
+  });
+
   it("is off without an address or a list of accounts, and stops at the cap", async () => {
     const none = setup({ JACKETT_URL: "" });
     expect((await none.send(DUNE, await token())).status).toBe(503);

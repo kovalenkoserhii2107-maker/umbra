@@ -248,7 +248,7 @@ export function Videos({ videos }: { videos: Video[] }) {
     return (
       <Section
         title="Видео"
-        aside={videos.length > 1 ? <Aside>{videos.length} видео</Aside> : null}
+        aside={videos.length > 1 ? <Aside>{videos.length} відео</Aside> : null}
       >
         <div className="row-scroll flex gap-3 overflow-x-auto pb-2">
           {videos.slice(0, 15).map((v) => (
@@ -277,7 +277,7 @@ export function Videos({ videos }: { videos: Video[] }) {
   return (
     <Section
       title={VIDEO_TYPES[shown.type] || "Видео"}
-      aside={videos.length > 1 ? <Aside>{videos.length} видео</Aside> : null}
+      aside={videos.length > 1 ? <Aside>{videos.length} відео</Aside> : null}
     >
       <div className="overflow-hidden rounded-2xl border border-hairline">
         <iframe

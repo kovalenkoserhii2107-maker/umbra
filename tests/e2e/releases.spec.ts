@@ -120,3 +120,80 @@ test("the film page shows releases: quality, HDR, voices, seeders", async ({
   await expect(block.getByText("LostFilm, субтитри")).toBeVisible();
   expect(asked).toMatch(/^Bearer /);
 });
+
+test("a parser that turns the server away is asked by the device itself", async ({
+  page,
+  context,
+}) => {
+  await context.route(`${API}/**`, (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS")
+      return route.fulfill({ status: 204, headers: cors });
+    const { pathname } = new URL(req.url());
+    if (pathname === "/health")
+      return route.fulfill({
+        headers: cors,
+        json: { ok: true, services: { torrents: true } },
+      });
+    if (pathname === "/torrents/parser")
+      return route.fulfill({
+        headers: cors,
+        json: { url: "https://parser.test" },
+      });
+    if (pathname.startsWith("/torrents/"))
+      return route.fulfill({
+        status: 502,
+        headers: cors,
+        json: { error: "torrents_error", message: "Parser 403" },
+      });
+    return route.fulfill({ status: 404, headers: cors, json: { error: "x" } });
+  });
+  const asked: string[] = [];
+  await context.route("https://parser.test/**", (route) => {
+    const req = route.request();
+    asked.push(new URL(req.url()).searchParams.get("Query") ?? "");
+    expect(req.headers()["authorization"]).toBeUndefined();
+    expect(req.headers()["referer"]).toBeUndefined();
+    return route.fulfill({
+      headers: cors,
+      json: {
+        Results: [
+          {
+            Title: "Сплит / Split (2016) BDRemux 1080p | Дубляж",
+            Tracker: "rutracker",
+            Size: 30 * 1024 ** 3,
+            Seeders: 44,
+            Peers: 2,
+            MagnetUri: "magnet:?xt=urn:btih:SECRETHASH",
+          },
+        ],
+      },
+    });
+  });
+  await context.route("https://api.themoviedb.org/**", (route) =>
+    route.fulfill({
+      json: route.request().url().includes("/movie/381288?")
+        ? {
+            id: 381288,
+            title: "Сплит",
+            original_title: "Split",
+            release_date: "2016-09-26",
+            external_ids: {},
+          }
+        : { page: 1, total_pages: 1, total_results: 0, results: [] },
+    }),
+  );
+  await register(page);
+  await page.goto("#/title/movie/381288");
+  const block = page.locator("section", {
+    has: page.getByRole("heading", { name: "Роздачі" }),
+  });
+  await expect(block.getByText("Remux · 30 ГБ")).toBeVisible();
+  await expect(block.getByText("до 44 сидів")).toBeVisible();
+  expect(asked).toEqual(["Split 2016"]);
+  // Facts only: no magnet on the page or kept on the device.
+  expect(await page.content()).not.toContain("SECRETHASH");
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    "SECRETHASH",
+  );
+});

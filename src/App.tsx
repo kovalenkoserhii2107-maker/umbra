@@ -79,6 +79,9 @@ const TonightPage = lazy(() =>
 const TvLinkPage = lazy(() =>
   import("./pages/TvLink").then((m) => ({ default: m.TvLinkPage })),
 );
+const CalendarPage = lazy(() =>
+  import("./pages/Calendar").then((m) => ({ default: m.CalendarPage })),
+);
 const PicksPage = lazy(() =>
   import("./pages/Picks").then((m) => ({ default: m.PicksPage })),
 );
@@ -149,6 +152,7 @@ export default function App() {
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/stats" element={<StatsPage />} />
         <Route path="/tonight" element={<TonightPage />} />
+        <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/friends" element={<FriendsPage />} />
         <Route path="/friends/invite/:uid" element={<InvitePage />} />
         <Route path="/friends/:uid" element={<FriendPage />} />

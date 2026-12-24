@@ -16,6 +16,7 @@ import { loadShelf, shelfOrder, type ShelfId } from "../lib/shelves";
 import { loadMdbList, mdbShelfLists } from "../lib/mdblist";
 import { isFresh, picksAsItems, useAllPicks, usePicks } from "../lib/picks";
 import { localIso } from "../lib/releases";
+import { useAdvice } from "../lib/useAdvice";
 import {
   continueWatching,
   episodeLabel,
@@ -125,9 +126,15 @@ export function TvHome() {
     .map((x) => `${x.type}-${x.id}`)
     .join();
   const [memory] = useState(spotlightMemory.read);
-  const sent = useAllPicks(uid, 1);
+  const sent = useAllPicks(uid, 60);
   const latestPicks =
     sent?.find((p) => isFresh(p, 7) && p.items.length) ?? null;
+  const advice = useAdvice(uid, sent, items, libraryReady);
+  const advisedKey = advice.queue
+    .slice(0, 20)
+    .map((x) => x.key)
+    .join();
+  const advised = useMemo(() => advice.queue.slice(0, 20), [advisedKey]);
   const watchingItems = items.filter(
     (x) => x.type === "tv" && x.status === "watching",
   );
@@ -231,7 +238,22 @@ export function TvHome() {
   // Rows are rebuilt only when their data changes: posters skip re-rendering.
   const rows: CardRow[] = useMemo(() => {
     const built: CardRow[] = [
-      // The latest selection an assistant sent opens the screen while fresh.
+      // One of Claude's advices a visit leads, the next ones follow it.
+      {
+        key: "advice",
+        title: "Claude радить",
+        cards: cardsOf(
+          picksAsItems({
+            id: "",
+            title: "",
+            note: "",
+            from: "",
+            createdAt: 0,
+            items: advised,
+          }),
+        ),
+      },
+      // The latest selection an assistant sent stays while fresh.
       ...(latestPicks
         ? [
             {
@@ -291,6 +313,7 @@ export function TvHome() {
     topSettled,
     items,
     latestPicks,
+    advised,
     picks,
     shows.data,
     trending.data,

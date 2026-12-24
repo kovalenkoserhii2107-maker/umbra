@@ -896,3 +896,86 @@ describe("Umbra MCP server and its sign-in", () => {
     );
   });
 });
+
+describe("the calendar the phone subscribes to", () => {
+  const doc = (fields: Record<string, unknown>) => ({
+    fields: Object.fromEntries(
+      Object.entries(fields).map(([k, v]) => [
+        k,
+        typeof v === "number"
+          ? { integerValue: String(v) }
+          : { stringValue: String(v) },
+      ]),
+    ),
+    updateTime: "t0",
+  });
+  const link = async (t: ReturnType<typeof setup>, query = "") =>
+    (
+      (await (
+        await t.send(
+          `/calendar/link?region=UA${query}`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${await idToken("user-1")}` },
+          },
+          SITE,
+        )
+      ).json()) as { url: string }
+    ).url;
+
+  it("gives premieres by a secret address, which can be replaced", async () => {
+    const t = setup();
+    t.store.docs.set(
+      "users/user-1/library/movie-777",
+      doc({ id: 777, type: "movie", title: "Прем'єра", status: "watchlist" }),
+    );
+    t.store.docs.set(
+      "users/user-1/library/tv-1396",
+      doc({ id: 1396, type: "tv", title: "Шоу", status: "watching" }),
+    );
+    expect(
+      (await t.send("/calendar/link", { method: "POST" }, SITE)).status,
+    ).toBe(401);
+    const url = await link(t);
+    expect(url).toMatch(/\/calendar\/user-1\/[a-f0-9]{32}\.ics\?region=UA$/);
+    expect(await link(t)).toBe(url);
+    const path = url.replace(/^https?:\/\/[^/]+/, "");
+    const file = await t.send(path);
+    expect(file.headers.get("Content-Type")).toContain("text/calendar");
+    const text = (await file.text()).replace(/\r\n /g, "");
+    expect(text).toContain("SUMMARY:Прем'єра: прем'єра в кіно");
+    expect(text).toContain("SUMMARY:Шоу: сезон 2\\, серія 5");
+    expect(text).toContain("#/title/tv/1396");
+
+    const next = await link(t, "&fresh=1");
+    expect(next).not.toBe(url);
+    expect((await t.send(path)).status).toBe(404);
+    expect((await t.send(next.replace(/^https?:\/\/[^/]+/, ""))).status).toBe(
+      200,
+    );
+  });
+
+  it("stays within the Worker's limit and asks about the rest next time", async () => {
+    const t = setup();
+    for (let i = 0; i < 90; i++)
+      t.store.docs.set(
+        `users/user-1/library/movie-${5000 + i}`,
+        doc({
+          id: 5000 + i,
+          type: "movie",
+          title: `Ф${i}`,
+          status: "watchlist",
+        }),
+      );
+    const path = (await link(t)).replace(/^https?:\/\/[^/]+/, "");
+    const seen: number[] = [];
+    for (let visit = 0; visit < 4; visit++) {
+      const before = t.counter.fetches;
+      expect((await t.send(path)).status).toBe(200);
+      seen.push(t.counter.fetches - before);
+    }
+    expect(Math.max(...seen)).toBeLessThanOrEqual(48);
+    // Everything is known by then: only the account itself is read.
+    expect(seen[3]).toBeLessThan(5);
+  });
+});

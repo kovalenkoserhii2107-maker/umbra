@@ -113,6 +113,12 @@ export function LibraryPage() {
         </div>
         <div className="flex gap-2">
           <Link
+            to="/calendar"
+            className="rounded-full border border-hairline px-3 py-1.5 text-xs text-mute hover:text-ink"
+          >
+            Календар
+          </Link>
+          <Link
             to="/stats"
             className="rounded-full border border-hairline px-3 py-1.5 text-xs text-mute hover:text-ink"
           >

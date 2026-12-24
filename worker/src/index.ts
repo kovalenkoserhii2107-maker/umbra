@@ -15,6 +15,7 @@ import { gamePassList } from "./gamepass";
 import { country, currentDeals, gamePrices } from "./itad";
 import { openCritic } from "./opencritic";
 import { batchScores, listItems, titleScores, topLists } from "./mdblist";
+import { CALENDAR_PATH, calendarFile, calendarLink } from "./calendar";
 import { mcp } from "./mcp";
 import {
   approve,
@@ -219,6 +220,19 @@ async function route(
     const ids = Array.isArray(body?.ids) ? body.ids.map(Number) : [];
     if (!ids.length) throw new ApiError(400, "bad_ids", "ids are required");
     return json(await batchScores(deps, type, ids));
+  }
+  // The calendar's address for the phone to subscribe to (calendar.ts).
+  if (path === "/calendar/link" && request.method === "POST") {
+    const user = await signedIn(request, deps);
+    return json(
+      await calendarLink(
+        deps,
+        user.uid,
+        url.origin,
+        url.searchParams.get("region"),
+        url.searchParams.get("fresh") === "1",
+      ),
+    );
   }
   // Connecting an AI assistant: the consent screen on the Umbra site.
   if (path === "/oauth/request" && request.method === "GET")
@@ -560,6 +574,21 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       url.toString(),
       url.searchParams.get("t") || "",
     );
+
+  // The phone's calendar asks by itself, with the key in the address.
+  const calendar = url.pathname.match(CALENDAR_PATH);
+  if (calendar && (request.method === "GET" || request.method === "HEAD")) {
+    try {
+      return await calendarFile(
+        deps,
+        calendar[1],
+        calendar[2],
+        url.searchParams.get("region"),
+      );
+    } catch (error) {
+      return errorResponse(error);
+    }
+  }
 
   // AI assistants (Claude) connect from their own servers, without a site.
   const connector = await assistantRoute(request, deps, url);

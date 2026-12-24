@@ -426,7 +426,7 @@ function entryOf(f: Fields): Entry | null {
   };
 }
 
-async function library(deps: Deps, uid: string) {
+export async function library(deps: Deps, uid: string) {
   const docs = await firestore(deps).list(["users", uid, "library"]);
   return docs
     .map((d) => ({
@@ -438,7 +438,7 @@ async function library(deps: Deps, uid: string) {
     .map((x) => x.e);
 }
 
-const site = (deps: Deps) =>
+export const site = (deps: Deps) =>
   (
     deps.env.SITE_URL || "https://kovalenkoserhii2107-maker.github.io/umbra/"
   ).replace(/\/?$/, "/");
@@ -468,7 +468,7 @@ type TmdbItem = {
  * only so many outside calls per request (50 on the free plan), and each
  * cached lookup costs up to three of them.
  */
-async function tmdbDirect<T>(
+export async function tmdbDirect<T>(
   deps: Deps,
   path: string,
   params: Record<string, string> = {},

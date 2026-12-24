@@ -24,6 +24,8 @@ export type Card = {
   genres?: string[];
   /** A short label on the poster: "S2E5", "18 дек". */
   badge?: string;
+  /** Why it stands here now, above its facts: "завтра · сезон 3, серія 4". */
+  when?: string;
 };
 
 export type CardRow = { key: string; title: string; cards: Card[] };

@@ -211,51 +211,62 @@ test("Claude advises another title on every visit, out of what was sent in advan
   await expect(page.getByRole("link", { name: /Амелі/ })).toBeVisible();
 });
 
-test("the calendar shows what comes out and joins the phone's own", async ({
+const entry = (over: Record<string, unknown>) => ({
+  poster: "https://image.tmdb.org/t/p/w185/x.jpg",
+  year: "2027",
+  rating: null,
+  note: "",
+  updatedAt: new Date(),
+  ...over,
+});
+const waiting = (uid: string) => ({
+  [`users/${uid}/library/tv-95396`]: entry({
+    id: 95396,
+    type: "tv",
+    title: "Розділення",
+    status: "watching",
+  }),
+  [`users/${uid}/library/movie-911916`]: entry({
+    id: 911916,
+    type: "movie",
+    title: "Павутина",
+    status: "watchlist",
+  }),
+});
+
+test("the calendar shows only days with premieres and joins the phone's own", async ({
   page,
   context,
   request,
 }) => {
   await outside(context);
   const uid = await register(page);
-  const entry = (over: Record<string, unknown>) => ({
-    poster: "https://image.tmdb.org/t/p/w185/x.jpg",
-    year: "2027",
-    rating: null,
-    note: "",
-    updatedAt: new Date(),
-    ...over,
-  });
-  await put(
-    request,
-    `users/${uid}/library/tv-95396`,
-    entry({ id: 95396, type: "tv", title: "Розділення", status: "watching" }),
-  );
-  await put(
-    request,
-    `users/${uid}/library/movie-911916`,
-    entry({
-      id: 911916,
-      type: "movie",
-      title: "Павутина",
-      status: "watchlist",
-    }),
-  );
+  await putAll(request, waiting(uid));
   await page.goto("#/library");
   await page.getByRole("link", { name: "Календар", exact: true }).click();
-  const next = page.getByRole("region", { name: "Далі" });
-  await expect(next.getByRole("link")).toHaveCount(3);
-  await expect(next.getByRole("link").nth(0)).toContainText("сезон 3, серія 4");
-  await expect(next.getByRole("link").nth(1)).toContainText("прем'єра в кіно");
-  await expect(next.getByText("завтра")).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Щойно вийшло" }),
-  ).toContainText("серія 3");
+  ).toContainText("сезон 3, серія 3");
+  // Tomorrow, in three days and in eight: three dates and nothing between.
+  await expect(page.getByRole("time")).toHaveCount(3);
+  await expect(
+    page.getByRole("region", { name: "Сьогодні й завтра" }),
+  ).toContainText("серія 4");
+  await expect(
+    page.getByRole("region", { name: "Найближчий тиждень" }),
+  ).toContainText("прем'єра в кіно");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
   if (process.env.SHOT)
     await page.screenshot({
       path: `${process.env.SHOT}/calendar.png`,
       fullPage: true,
     });
+  await page.getByRole("button", { name: "Фільми", exact: true }).click();
+  await expect(page.getByRole("time")).toHaveCount(1);
   await page.getByRole("button", { name: "Підключити" }).click();
   await expect(
     page.getByRole("link", { name: "Відкрити в Календарі" }),
@@ -263,6 +274,46 @@ test("the calendar shows what comes out and joins the phone's own", async ({
     "href",
     "webcal://umbra-api.test/calendar/u/k.ics?region=UA",
   );
-  await next.getByRole("link").nth(1).click();
+  await page.getByRole("link", { name: /Павутина/ }).click();
   await expect(page).toHaveURL(/#\/title\/movie\/911916$/);
+});
+
+test.describe("on the TV", () => {
+  test.use({ viewport: { width: 960, height: 540 } });
+  test("the calendar is a tab of the menu, its rows go with the remote", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await outside(context);
+    const uid = await register(page);
+    await putAll(request, waiting(uid));
+    await page.goto("?tv=1#/");
+    const focused = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("[data-focused]")]
+          .map((e) => e.textContent?.trim() ?? "")
+          .join(" | "),
+      );
+    await expect.poll(focused).toBe("Стрічка");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+    await expect(page).toHaveURL(/#\/calendar$/);
+    await expect(page.locator('[data-screen="/calendar"]')).toBeVisible();
+    expect(await focused()).toBe("Календар");
+    await page.keyboard.press("ArrowDown");
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText("Розділення");
+    await expect(page.getByText(/тому · сезон 3, серія 3/)).toBeVisible();
+    // The same series in the next row, with its next episode.
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByText("завтра · сезон 3, серія 4")).toBeVisible();
+    if (process.env.SHOT) {
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `${process.env.SHOT}/calendar-tv.png` });
+    }
+    await page.keyboard.press("ArrowDown");
+    await expect(title).toHaveText("Павутина");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#\/title\/movie\/911916$/);
+  });
 });

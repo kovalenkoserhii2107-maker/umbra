@@ -7,7 +7,12 @@ import {
   showEvents,
   toIcs,
 } from "../../worker/src/calendarEvents";
-import { monthGrid, shiftMonth } from "../../src/lib/calendar";
+import {
+  dayParts,
+  justOut,
+  oncePerTitle,
+  periods,
+} from "../../src/lib/calendar";
 
 const range = calendarRange("2026-12-24");
 const show = { id: 1, title: "Шоу" };
@@ -104,12 +109,40 @@ describe("calendar of premieres", () => {
     expect(Math.max(...ics.split("\r\n").map(bytes))).toBeLessThanOrEqual(75);
     expect(ics.endsWith("END:VCALENDAR\r\n")).toBe(true);
   });
-  it("lays a month out from Monday", () => {
-    const grid = monthGrid("2026-12");
-    expect(grid[0]).toBeNull();
-    expect(grid[1]).toBe("2026-12-01");
-    expect(grid.length % 7).toBe(0);
-    expect(grid.filter(Boolean)).toHaveLength(31);
-    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+  it("groups what is ahead by stretches, without empty ones", () => {
+    const at = (date: string, id: number) => ({
+      date,
+      type: "tv" as const,
+      id,
+      title: "x",
+      kind: "episode" as const,
+    });
+    const events = [
+      at("2026-12-20", 9),
+      at("2026-12-24", 1),
+      at("2026-12-25", 1),
+      at("2026-12-29", 2),
+      at("2027-02-03", 3),
+    ];
+    expect(
+      periods(events, "2026-12-24").map((p) => [p.title, p.events.length]),
+    ).toEqual([
+      ["Сьогодні й завтра", 2],
+      ["Найближчий тиждень", 1],
+      ["Лютий 2027", 1],
+    ]);
+    expect(periods([at("2026-12-20", 1)], "2026-12-04")[0].title).toBe(
+      "До кінця місяця",
+    );
+    expect(justOut(events, "2026-12-24").map((e) => e.id)).toEqual([9]);
+    expect(oncePerTitle(events.slice(1, 4)).map((e) => e.date)).toEqual([
+      "2026-12-24",
+      "2026-12-29",
+    ]);
+    expect(dayParts("2026-12-25")).toEqual({
+      day: "25",
+      month: "гру",
+      weekday: "пт",
+    });
   });
 });

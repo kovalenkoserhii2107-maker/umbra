@@ -74,6 +74,7 @@ export const TABS = [
   { to: "/", label: "Стрічка" },
   { to: "/search", label: "Пошук" },
   { to: "/tonight", label: "На вечір" },
+  { to: "/calendar", label: "Календар" },
   { to: "/library", label: "Колекція" },
   { to: "/settings", label: "Профіль" },
 ] as const;

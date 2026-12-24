@@ -4,56 +4,47 @@ import { Empty, ErrorBox, useAsync } from "../components";
 import { ApiError, apiUrl, calendarAddress } from "../lib/api";
 import {
   byDay,
-  calendarItems,
+  calendarKey,
+  dayParts,
   eventLabel,
+  justOut,
   loadCalendar,
-  monthGrid,
-  shiftMonth,
+  oncePerTitle,
+  periods,
   type CalendarEvent,
 } from "../lib/calendar";
-import { dateLabel, dayMonthLabel } from "../lib/format";
 import { localIso, relativeDay } from "../lib/releases";
 import { correctPosterUrl } from "../lib/tmdb";
 import { useAppState } from "../state";
 
-const MONTHS = [
-  "Січень",
-  "Лютий",
-  "Березень",
-  "Квітень",
-  "Травень",
-  "Червень",
-  "Липень",
-  "Серпень",
-  "Вересень",
-  "Жовтень",
-  "Листопад",
-  "Грудень",
-];
-const WEEK = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
+function usePoster(event: CalendarEvent) {
+  const poster = useAppState().get(event.type, event.id)?.poster;
+  return poster ? correctPosterUrl(poster) : "";
+}
 
 function EventRow({ event }: { event: CalendarEvent }) {
-  const { get } = useAppState();
-  const poster = get(event.type, event.id)?.poster;
+  const poster = usePoster(event);
   return (
     <Link
       to={`/title/${event.type}/${event.id}`}
-      className="flex items-center gap-3 rounded-xl border border-hairline bg-card p-2 hover:border-accent/40"
+      className="flex items-center gap-3 rounded-2xl border border-hairline bg-card p-2 pr-3 hover:border-accent/40"
     >
       {poster ? (
         <img
-          src={correctPosterUrl(poster)}
+          src={poster}
           alt=""
           loading="lazy"
           decoding="async"
-          className="h-[66px] w-11 shrink-0 rounded-lg object-cover"
+          className="h-[72px] w-12 shrink-0 rounded-xl object-cover"
         />
       ) : (
-        <div className="h-[66px] w-11 shrink-0 rounded-lg bg-canvas-soft" />
+        <span className="h-[72px] w-12 shrink-0 rounded-xl bg-canvas-soft" />
       )}
       <span className="min-w-0">
-        <span className="block truncate">{event.title}</span>
-        <span className="block text-sm text-accent">{eventLabel(event)}</span>
+        <span className="line-clamp-2 leading-snug">{event.title}</span>
+        <span className="mt-0.5 block text-sm text-accent">
+          {eventLabel(event)}
+        </span>
         {event.name ? (
           <span className="block truncate text-xs text-mute">{event.name}</span>
         ) : null}
@@ -62,68 +53,90 @@ function EventRow({ event }: { event: CalendarEvent }) {
   );
 }
 
-function Month({
-  month,
-  days,
+/** A day with something in it: the date at the side, its titles by it. */
+function Day({
+  date,
+  events,
   today,
-  selected,
-  onSelect,
 }: {
-  month: string;
-  days: Map<string, CalendarEvent[]>;
+  date: string;
+  events: CalendarEvent[];
   today: string;
-  selected: string | null;
-  onSelect: (day: string) => void;
 }) {
+  const { day, month, weekday } = dayParts(date);
   return (
-    <div className="mt-3 grid grid-cols-7 gap-1 text-center">
-      {WEEK.map((d) => (
-        <span key={d} aria-hidden="true" className="pb-1 text-[11px] text-dim">
-          {d}
+    <li className="flex gap-3 sm:gap-5">
+      <time dateTime={date} className="w-12 shrink-0 pt-2 text-center">
+        <span
+          className={`block text-2xl leading-none tracking-tight ${date === today ? "text-accent" : ""}`}
+        >
+          {day}
         </span>
-      ))}
-      {monthGrid(month).map((d, i) => {
-        if (!d) return <span key={`empty-${i}`} />;
-        const events = days.get(d) ?? [];
-        const number = Number(d.slice(8));
-        const base = `flex h-11 flex-col items-center justify-center rounded-xl text-sm ${
-          selected === d
-            ? "bg-ink text-canvas"
-            : d === today
-              ? "border border-accent"
-              : ""
-        }`;
-        if (!events.length)
-          return (
-            <span
-              key={d}
-              className={`${base} ${selected === d ? "" : d === today ? "text-ink" : "text-dim"}`}
-            >
-              {number}
-            </span>
-          );
-        return (
-          <button
-            key={d}
-            type="button"
-            aria-pressed={selected === d}
-            aria-label={`${dayMonthLabel(d)}: ${events.map((e) => e.title).join(", ")}`}
-            onClick={() => onSelect(d)}
-            className={`${base} ${selected === d ? "" : "bg-card"}`}
-          >
-            {number}
-            <span aria-hidden="true" className="mt-0.5 flex gap-0.5">
-              {events.slice(0, 3).map((e, n) => (
-                <span
-                  key={n}
-                  className={`h-1 w-1 rounded-full ${e.type === "tv" ? "bg-accent" : "bg-ok"}`}
-                />
-              ))}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+        <span className="mt-1 block text-xs text-mute">
+          {month}, {weekday}
+        </span>
+      </time>
+      <div className="min-w-0 flex-1">
+        <div className="grid gap-2 sm:grid-cols-2">
+          {events.map((e) => (
+            <EventRow key={`${e.type}-${e.id}-${e.kind}`} event={e} />
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs text-dim">{relativeDay(date, today)}</p>
+      </div>
+    </li>
+  );
+}
+
+/** Out already: posters to choose from right away. */
+function JustOut({
+  events,
+  today,
+}: {
+  events: CalendarEvent[];
+  today: string;
+}) {
+  if (!events.length) return null;
+  return (
+    <section className="mt-6" aria-label="Щойно вийшло">
+      <h2 className="mb-3 text-lg tracking-tight">Щойно вийшло</h2>
+      <div className="row-scroll flex gap-3 overflow-x-auto pb-2">
+        {events.map((e) => (
+          <OutCard key={`${e.type}-${e.id}`} event={e} today={today} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function OutCard({ event, today }: { event: CalendarEvent; today: string }) {
+  const poster = usePoster(event);
+  return (
+    <Link
+      to={`/title/${event.type}/${event.id}`}
+      className="block w-28 shrink-0 sm:w-36"
+    >
+      {poster ? (
+        <img
+          src={poster}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="aspect-[2/3] w-full rounded-xl border border-hairline object-cover"
+        />
+      ) : (
+        <span className="block aspect-[2/3] rounded-xl border border-hairline bg-card" />
+      )}
+      <span className="mt-2 line-clamp-2 text-sm leading-snug">
+        {event.title}
+      </span>
+      <span className="mt-0.5 block text-xs text-accent">
+        {eventLabel(event)}
+      </span>
+      <span className="block text-xs text-mute">
+        {relativeDay(event.date, today)}
+      </span>
+    </Link>
   );
 }
 
@@ -214,36 +227,30 @@ function Subscribe({ region }: { region: string }) {
   );
 }
 
-/** Premieres of the collection: a month at a glance, then day by day. */
+type Kind = "all" | "tv" | "movie";
+const KINDS: Array<[Kind, string]> = [
+  ["all", "Усе"],
+  ["tv", "Серіали"],
+  ["movie", "Фільми"],
+];
+
+/**
+ * Premieres of the collection. Only days with something in them: on a phone
+ * a month's grid is mostly empty squares.
+ */
 export function CalendarPage() {
   const { items, settings, uid } = useAppState();
   const today = localIso(new Date());
-  const wanted = calendarItems(items);
-  const key = wanted.map((x) => `${x.type}-${x.id}`).join();
+  const key = calendarKey(uid, items, settings.region, today);
   const data = useAsync(
     () => loadCalendar(items, settings.region, today),
-    [key, settings.region, today],
-    `calendar:${uid ?? ""}:${settings.region}:${today}:${key}`,
+    [key],
+    key,
   );
-  const events = useMemo(() => data.data ?? [], [data.data]);
-  const days = useMemo(() => new Map(byDay(events)), [events]);
-  const [month, setMonth] = useState(today.slice(0, 7));
-  const [selected, setSelected] = useState<string | null>(null);
-
-  const next = byDay(events.filter((e) => e.date >= today));
-  const recent = byDay(events.filter((e) => e.date < today)).reverse();
-  const chosen = selected ? (days.get(selected) ?? []) : [];
-  const [year, m] = month.split("-");
-  const last = events.length ? events[events.length - 1].date.slice(0, 7) : "";
-  const arrow =
-    "flex h-10 w-10 items-center justify-center rounded-full border border-hairline text-lg disabled:opacity-30";
-  const day = (date: string) => (
-    <h3 className="mb-2 text-sm text-mute">
-      <span className="text-ink">{dateLabel(date)}</span>
-      {" · "}
-      {relativeDay(date, today)}
-    </h3>
-  );
+  const [kind, setKind] = useState<Kind>("all");
+  const all = useMemo(() => data.data ?? [], [data.data]);
+  const events = kind === "all" ? all : all.filter((e) => e.type === kind);
+  const mixed = new Set(all.map((e) => e.type)).size > 1;
 
   return (
     <div className="rise mx-auto max-w-3xl">
@@ -255,104 +262,43 @@ export function CalendarPage() {
         <div className="mt-6">
           <ErrorBox code={data.error} onRetry={data.retry} />
         </div>
+      ) : data.loading ? (
+        <p role="status" className="py-12 text-center text-sm text-mute">
+          Збираю дати…
+        </p>
+      ) : !all.length ? (
+        <Empty text="Поки нічого не чекаємо. Додай серіали або фільми, які ще не вийшли." />
       ) : (
         <>
-          <div className="mt-6 flex items-center justify-between">
-            <button
-              type="button"
-              aria-label="Попередній місяць"
-              disabled={month <= shiftMonth(today.slice(0, 7), -1)}
-              onClick={() => {
-                setMonth(shiftMonth(month, -1));
-                setSelected(null);
-              }}
-              className={arrow}
-            >
-              ‹
-            </button>
-            <h2 className="text-lg tracking-tight" aria-live="polite">
-              {MONTHS[Number(m) - 1]} {year}
-            </h2>
-            <button
-              type="button"
-              aria-label="Наступний місяць"
-              disabled={!last || month >= last}
-              onClick={() => {
-                setMonth(shiftMonth(month, 1));
-                setSelected(null);
-              }}
-              className={arrow}
-            >
-              ›
-            </button>
-          </div>
-          <Month
-            month={month}
-            days={days}
-            today={today}
-            selected={selected}
-            onSelect={(d) => setSelected(selected === d ? null : d)}
-          />
-          {chosen.length ? (
-            <section aria-label="Обраний день" className="mt-4">
-              {day(selected!)}
-              <div className="space-y-2">
-                {chosen.map((e) => (
-                  <EventRow key={`${e.type}-${e.id}-${e.kind}`} event={e} />
-                ))}
-              </div>
-            </section>
+          {mixed ? (
+            <div className="mt-4 flex gap-1.5">
+              {KINDS.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={kind === id}
+                  onClick={() => setKind(id)}
+                  className={`rounded-full border px-3.5 py-1.5 text-sm ${kind === id ? "border-ink bg-ink text-canvas" : "border-hairline text-mute"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           ) : null}
-          {data.loading ? (
-            <p role="status" className="py-8 text-center text-sm text-mute">
-              Збираю дати…
-            </p>
-          ) : !events.length ? (
-            <Empty text="Поки нічого не чекаємо. Додай серіали або фільми, які ще не вийшли." />
-          ) : (
-            <>
-              {next.length ? (
-                <section className="mt-8" aria-label="Далі">
-                  <h2 className="mb-3 text-lg tracking-tight">Далі</h2>
-                  <div className="space-y-5">
-                    {next.map(([date, list]) => (
-                      <div key={date}>
-                        {day(date)}
-                        <div className="space-y-2">
-                          {list.map((e) => (
-                            <EventRow
-                              key={`${e.type}-${e.id}-${e.kind}`}
-                              event={e}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-              {recent.length ? (
-                <section className="mt-8" aria-label="Щойно вийшло">
-                  <h2 className="mb-3 text-lg tracking-tight">Щойно вийшло</h2>
-                  <div className="space-y-5">
-                    {recent.map(([date, list]) => (
-                      <div key={date}>
-                        {day(date)}
-                        <div className="space-y-2">
-                          {list.map((e) => (
-                            <EventRow
-                              key={`${e.type}-${e.id}-${e.kind}`}
-                              event={e}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-            </>
-          )}
+          <JustOut
+            events={oncePerTitle(justOut(events, today))}
+            today={today}
+          />
+          {periods(events, today).map((p) => (
+            <section key={p.key} className="mt-8" aria-label={p.title}>
+              <h2 className="mb-3 text-lg tracking-tight">{p.title}</h2>
+              <ol className="space-y-4">
+                {byDay(p.events).map(([date, list]) => (
+                  <Day key={date} date={date} events={list} today={today} />
+                ))}
+              </ol>
+            </section>
+          ))}
         </>
       )}
       <Subscribe region={settings.region} />

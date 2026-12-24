@@ -78,7 +78,7 @@ function useHero(card: Card | null) {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [card?.type, card?.id]);
+  }, [card?.type, card?.id, card?.when]);
   return hero;
 }
 
@@ -249,12 +249,15 @@ export function RowsScreen({
             <h1 className="line-clamp-2 text-[34px] leading-[1.1] tracking-tight">
               {hero.title}
             </h1>
+            {hero.when ? (
+              <p className="mt-2 text-[17px] text-accent">{hero.when}</p>
+            ) : null}
             <p className="mt-2 text-[14px] text-white/70">
               {metaLine(hero, imdb)}
             </p>
             {hero.overview ? (
               <p
-                className={`mt-3 text-[15px] leading-snug text-white/80 ${bar ? "line-clamp-2" : "line-clamp-3"}`}
+                className={`mt-3 text-[15px] leading-snug text-white/80 ${bar || hero.when ? "line-clamp-2" : "line-clamp-3"}`}
               >
                 {hero.overview}
               </p>

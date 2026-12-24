@@ -25,6 +25,8 @@ import { shelfOrder } from "../lib/shelves";
 import { mdbShelfLists } from "../lib/mdblist";
 import { isFresh, picksAsItems, useAllPicks } from "../lib/picks";
 import { loadFeedPage, FEEDS, type FeedId } from "../lib/feeds";
+import { AdviceCard } from "../components/AdviceCard";
+import { useAdvice } from "../lib/useAdvice";
 import { useAppState, type LibraryItem } from "../state";
 import { isTv } from "../lib/tvMode";
 import {
@@ -250,7 +252,10 @@ function WatchlistReleases({
           Релізи з «Хочу подивитися»
         </h2>
         <p className="mt-0.5 text-xs text-mute">
-          Виходять найближчого тижня або вийшли за останній
+          Виходять найближчого тижня або вийшли за останній ·{" "}
+          <Link to="/calendar" className="text-accent">
+            увесь календар
+          </Link>
         </p>
       </div>
       <div className="row-scroll flex gap-3 overflow-x-auto pb-2">
@@ -500,13 +505,15 @@ export function HomePage() {
   const airing = useAsync(() => loadFeedPage("airing", 1), [], "home:airing");
   const mdbLists = useAsync(() => mdbShelfLists(), [], "home:mdb-lists");
   // The latest selection an assistant sent, while it is fresh.
-  const allPicks = useAllPicks(uid, 1);
+  const allPicks = useAllPicks(uid, 60);
   const latestPicks =
     allPicks?.find((p) => isFresh(p) && p.items.length) ?? null;
   const pickItems = useMemo(
     () => (latestPicks ? picksAsItems(latestPicks) : []),
     [latestPicks],
   );
+
+  const advice = useAdvice(uid, allPicks, items, libraryReady);
 
   // Personal shelf enrichments (cached across reloads in localStorage).
   const watchingShows = useAsync(
@@ -640,6 +647,11 @@ export function HomePage() {
       ) : spotlightPending ? (
         <FeaturedPlaceholder />
       ) : null}
+      <AdviceCard
+        advice={advice.advice}
+        onNext={advice.next}
+        onRefuse={advice.refuse}
+      />
       {latestPicks ? (
         <Row
           title={`Від ${latestPicks.from}: «${latestPicks.title}»`}
@@ -649,6 +661,15 @@ export function HomePage() {
         />
       ) : null}
       <TonightEntry />
+      <Link
+        to="/calendar"
+        className="-mt-5 mb-8 flex items-center justify-between rounded-2xl border border-hairline px-4 py-3 text-sm hover:border-accent/40"
+      >
+        Календар прем'єр
+        <span aria-hidden="true" className="text-accent">
+          →
+        </span>
+      </Link>
       <WatchlistReleases list={releaseList} animate={animate} />
       <ContinueRow
         rows={continueWatching(items, watchingShows.data ?? {})}

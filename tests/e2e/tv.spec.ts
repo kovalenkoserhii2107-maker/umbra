@@ -325,7 +325,7 @@ test("TV: home rows, the title behind a poster, Back to it, the collection", asy
   expect(await onScreen(page)).toBe("Дюна");
   await press(page, "ArrowUp");
   expect(await onScreen(page)).toBe("Стрічка");
-  await press(page, "ArrowRight", "ArrowRight", "ArrowRight");
+  await press(page, "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight");
   await expect(page).toHaveURL(/#\/library$/);
   // The router swaps screens in a transition: wait for the collection itself.
   await expect(page.locator('[data-screen="/library"]')).toBeVisible();

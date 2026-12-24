@@ -503,3 +503,12 @@ export const torrents = async (
 /** The public parser the app may ask itself; "" when there is none. */
 export const torrentParser = async () =>
   call<{ url: string }>("/torrents/parser", await signedInHeaders());
+
+// ---- The calendar the phone subscribes to (worker/src/calendar.ts) ----
+
+/** Its address; `fresh` makes a new one and cuts off the old. */
+export const calendarAddress = async (region: string, fresh = false) =>
+  call<{ url: string }>(
+    `/calendar/link?region=${region}${fresh ? "&fresh=1" : ""}`,
+    { method: "POST", ...(await signedInHeaders()) },
+  );

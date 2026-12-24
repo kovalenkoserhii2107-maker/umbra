@@ -24,7 +24,7 @@ import { Safe } from "../components/Safe";
 import { useTvScreenFocus } from "../components/TvFocus";
 import { useLanes } from "./lanes";
 import { Pill, Stage, TABS, Tabs } from "./ui";
-import { TvCollection, TvHome, TvPerson, TvPicks } from "./screens";
+import { TvCalendar, TvCollection, TvHome, TvPerson, TvPicks } from "./screens";
 import { TvTitle } from "./TvTitle";
 import { TvTonight } from "./TvTonight";
 import { TvSearch } from "./TvSearch";
@@ -236,6 +236,7 @@ function TvRoutes() {
         }
       >
         <Route path="/" element={<TvHome />} />
+        <Route path="/calendar" element={<TvCalendar />} />
         <Route path="/library" element={<TvCollection />} />
         <Route path="/title/:type/:id" element={<TvTitle />} />
         <Route path="/picks/:id" element={<TvPicks />} />

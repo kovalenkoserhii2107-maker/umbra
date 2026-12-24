@@ -95,6 +95,13 @@ export function AccountMenu() {
           {account ? (
             <>
               <Link
+                to="/calendar"
+                onClick={() => setOpen(false)}
+                className="block px-4 py-3 text-sm hover:bg-white/5"
+              >
+                Календар прем'єр
+              </Link>
+              <Link
                 to="/stats"
                 onClick={() => setOpen(false)}
                 className="block px-4 py-3 text-sm hover:bg-white/5"

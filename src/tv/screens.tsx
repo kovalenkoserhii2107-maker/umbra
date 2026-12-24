@@ -15,7 +15,18 @@ import {
 import { loadShelf, shelfOrder, type ShelfId } from "../lib/shelves";
 import { loadMdbList, mdbShelfLists } from "../lib/mdblist";
 import { isFresh, picksAsItems, useAllPicks, usePicks } from "../lib/picks";
-import { localIso } from "../lib/releases";
+import {
+  calendarKey,
+  dayParts,
+  eventLabel,
+  justOut,
+  loadCalendar,
+  oncePerTitle,
+  periods,
+  type CalendarEvent,
+} from "../lib/calendar";
+import { localIso, relativeDay } from "../lib/releases";
+import { useAdvice } from "../lib/useAdvice";
 import {
   continueWatching,
   episodeLabel,
@@ -24,7 +35,7 @@ import {
 import { tmdb, type MediaType, type TmdbItem } from "../lib/tmdb";
 import { byCatalogRank } from "../lib/rank";
 import { useAppState, type LibraryItem } from "../state";
-import { cardsOf, fromLibrary, type CardRow } from "./cards";
+import { cardsOf, fromLibrary, type Card, type CardRow } from "./cards";
 import { RowsScreen } from "./RowsScreen";
 import { Pill } from "./ui";
 import { useTvBack } from "../components/TvFocus";
@@ -125,9 +136,15 @@ export function TvHome() {
     .map((x) => `${x.type}-${x.id}`)
     .join();
   const [memory] = useState(spotlightMemory.read);
-  const sent = useAllPicks(uid, 1);
+  const sent = useAllPicks(uid, 60);
   const latestPicks =
     sent?.find((p) => isFresh(p, 7) && p.items.length) ?? null;
+  const advice = useAdvice(uid, sent, items, libraryReady);
+  const advisedKey = advice.queue
+    .slice(0, 20)
+    .map((x) => x.key)
+    .join();
+  const advised = useMemo(() => advice.queue.slice(0, 20), [advisedKey]);
   const watchingItems = items.filter(
     (x) => x.type === "tv" && x.status === "watching",
   );
@@ -231,7 +248,22 @@ export function TvHome() {
   // Rows are rebuilt only when their data changes: posters skip re-rendering.
   const rows: CardRow[] = useMemo(() => {
     const built: CardRow[] = [
-      // The latest selection an assistant sent opens the screen while fresh.
+      // One of Claude's advices a visit leads, the next ones follow it.
+      {
+        key: "advice",
+        title: "Claude радить",
+        cards: cardsOf(
+          picksAsItems({
+            id: "",
+            title: "",
+            note: "",
+            from: "",
+            createdAt: 0,
+            items: advised,
+          }),
+        ),
+      },
+      // The latest selection an assistant sent stays while fresh.
       ...(latestPicks
         ? [
             {
@@ -291,6 +323,7 @@ export function TvHome() {
     topSettled,
     items,
     latestPicks,
+    advised,
     picks,
     shows.data,
     trending.data,
@@ -544,6 +577,53 @@ function OptionRail({
         </Pill>
       ))}
     </div>
+  );
+}
+
+/** Календар: premieres of the collection, a row for each stretch of time. */
+export function TvCalendar() {
+  const { items, settings, uid, get } = useAppState();
+  const today = localIso(new Date());
+  const key = calendarKey(uid, items, settings.region, today);
+  const data = useAsync(
+    () => loadCalendar(items, settings.region, today),
+    [key],
+    key,
+  );
+  const rows: CardRow[] = useMemo(() => {
+    const events = data.data ?? [];
+    const card = (e: CalendarEvent): Card => {
+      const item = get(e.type, e.id);
+      const { day, month } = dayParts(e.date);
+      return {
+        ...(item
+          ? fromLibrary(item)
+          : { type: e.type, id: e.id, title: e.title, poster: null }),
+        badge: `${day} ${month}`,
+        when: [relativeDay(e.date, today), eventLabel(e)].join(" · "),
+      };
+    };
+    return [
+      { key: "out", title: "Щойно вийшло", events: justOut(events, today) },
+      ...periods(events, today),
+    ].map((p) => ({
+      key: p.key,
+      title: p.title,
+      cards: oncePerTitle(p.events).map(card),
+    }));
+  }, [data.data, get, today]);
+  return (
+    <RowsScreen
+      tab="/calendar"
+      rows={rows}
+      empty={
+        data.error
+          ? "Не вдалося зібрати дати. Перевір інтернет."
+          : data.loading
+            ? "Збираю дати…"
+            : "Поки нічого не чекаємо. Додай серіали або фільми, які ще не вийшли."
+      }
+    />
   );
 }
 

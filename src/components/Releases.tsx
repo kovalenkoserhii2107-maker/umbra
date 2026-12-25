@@ -164,7 +164,7 @@ export function Releases({
 }
 
 /** Three bars, as of a phone's signal: how fast it will load, and why. */
-function Signal({ seeders }: { seeders: number }) {
+export function Signal({ seeders }: { seeders: number }) {
   const { label, level } = speedOf(seeders);
   const color =
     level === 3 ? "bg-ok" : level === 2 ? "bg-accent" : "bg-[#f7768e]";
@@ -189,7 +189,7 @@ function Signal({ seeders }: { seeders: number }) {
   );
 }
 
-const hdrLabel = (x: { dv: boolean; hdr: boolean }) =>
+export const hdrLabel = (x: { dv: boolean; hdr: boolean }) =>
   x.dv ? "Dolby Vision" : x.hdr ? "HDR" : null;
 
 /** What to take, in one look. */

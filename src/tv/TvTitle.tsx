@@ -15,6 +15,7 @@ import {
   speedOf,
 } from "../lib/torrents";
 import { useReleases } from "../components/Releases";
+import { groupsOf } from "../../worker/src/torrentParse";
 import { fetchOmdbInfo } from "../lib/omdb";
 import {
   awardsLabel,
@@ -79,9 +80,11 @@ import {
   PROVIDER_STEP,
   PartTitle,
   Provider,
+  RELEASE_STEP,
   REVIEW_STEP,
   RatingTiles,
   Reader,
+  ReleaseCard,
   ReviewCard,
   STILL_STEP,
   Still,
@@ -358,6 +361,11 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
   );
   const episodeList = episodes.data?.episodes ?? [];
 
+  const releaseGroups =
+    releases.status === "ready"
+      ? (releases.data.groups ?? groupsOf(releases.data.releases))
+      : [];
+
   const lanes: Lane[] = [
     {
       key: "actions",
@@ -365,6 +373,13 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
       onSelect: (i) => actions[i]?.run(),
     },
     { key: "rating", size: 10, onSelect: (i) => rate(i + 1) },
+    {
+      key: "releases",
+      size: releaseGroups.length,
+      onSelect: () => {
+        if (hasLampa()) openInLampa(media, item.id);
+      },
+    },
     {
       key: "seasons",
       size: seasons.length > 1 ? seasons.length : 0,
@@ -530,25 +545,37 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
   const pick =
     releases.status === "ready" ? bestPick(releases.data.releases) : null;
   const releaseLine =
-    releases.status !== "ready" || !releases.data.count
+    releases.status === "off"
       ? null
-      : releases.data.camOnly
-        ? "лише екранки"
-        : pick
-          ? [
-              [
-                qualityLabel(pick.quality),
-                pick.hdr === "dv" ? "Dolby Vision" : pick.hdr ? "HDR" : null,
-              ]
-                .filter(Boolean)
-                .join(" "),
-              sizeLabel(pick.size),
-              releaseVoices(pick).join(", "),
-              `${speedOf(pick.seeders).label}, ${sharing(pick.seeders)}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")
-          : "зараз ніхто не роздає";
+      : releases.status === "loading"
+        ? "шукаю…"
+        : releases.status === "error"
+          ? releases.code === "torrents_limit"
+            ? "ліміт пошуку на сьогодні вичерпано"
+            : "парсер зараз не відповідає"
+          : !releases.data.count
+            ? "поки не знайдено"
+            : releases.data.camOnly
+              ? "лише екранки"
+              : pick
+                ? [
+                    [
+                      qualityLabel(pick.quality),
+                      pick.hdr === "dv"
+                        ? "Dolby Vision"
+                        : pick.hdr
+                          ? "HDR"
+                          : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" "),
+                    sizeLabel(pick.size),
+                    releaseVoices(pick).join(", "),
+                    `${speedOf(pick.seeders).label}, ${sharing(pick.seeders)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "зараз ніхто не роздає";
   const friendList = [...(friendRows.data ?? [])].sort(byInterest).slice(0, 4);
 
   // Buttons and the rating keep the description in view; rows below take
@@ -700,6 +727,24 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
             </span>
           ))}
         </PillLane>
+
+        {releaseGroups.length ? (
+          <Rail
+            lane="releases"
+            title={`Роздачі · ${releases.status === "ready" ? releases.data.count : 0}${hasLampa() ? " — OK відкриває Lampa" : ""}`}
+            count={releaseGroups.length}
+            step={RELEASE_STEP}
+            col={nav.col("releases")}
+          >
+            {releaseGroups.map((g, i) => (
+              <ReleaseCard
+                key={g.quality ?? 0}
+                group={g}
+                focused={at("releases", i)}
+              />
+            ))}
+          </Rail>
+        ) : null}
 
         {seasons.length > 1 ? (
           <Rail

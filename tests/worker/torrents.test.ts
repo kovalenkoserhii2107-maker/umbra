@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { handle } from "../../worker/src/index";
 import { matches, parseRelease, summarize } from "../../worker/src/torrents";
@@ -105,7 +106,11 @@ const RESULTS = {
   ],
 };
 
-function setup(extra: Partial<Env> = {}) {
+function setup(
+  extra: Partial<Env> = {},
+  /** The account as Firebase keeps it, for a token without an address. */
+  account?: { email?: string; emailVerified?: boolean },
+) {
   const calls: string[] = [];
   const pending: Promise<unknown>[] = [];
   const deps: Deps = {
@@ -119,6 +124,12 @@ function setup(extra: Partial<Env> = {}) {
         return Response.json({
           keys: [{ ...publicJwk, kid: "key-1", alg: "RS256", use: "sig" }],
         });
+      if (url === "https://oauth2.googleapis.com/token")
+        return Response.json({ access_token: "google" });
+      if (url.endsWith("/accounts:lookup"))
+        return account
+          ? Response.json({ users: [account] })
+          : new Response("{}", { status: 403 });
       calls.push(url);
       return Response.json(RESULTS);
     }) as typeof fetch,
@@ -235,6 +246,31 @@ describe("releases on the trackers", () => {
     expect(
       (await stranger.send("/torrents/parser", await token())).status,
     ).toBe(403);
+  });
+
+  it("knows the account of a TV whose sign-in carries no address", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const FIREBASE_SERVICE_ACCOUNT = JSON.stringify({
+      client_email: "sa@demo.iam.gserviceaccount.com",
+      private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
+    });
+    const as = async (account?: { email?: string; emailVerified?: boolean }) =>
+      (
+        await setup({ FIREBASE_SERVICE_ACCOUNT }, account).send(
+          DUNE,
+          await token(""),
+        )
+      ).status;
+    expect(await as({ email: "Me@example.com", emailVerified: true })).toBe(
+      200,
+    );
+    expect(await as({ email: "me@example.com", emailVerified: false })).toBe(
+      403,
+    );
+    expect(await as({ email: "other@example.com", emailVerified: true })).toBe(
+      403,
+    );
+    expect(await as()).toBe(403);
   });
 
   it("is off without an address or a list of accounts, and stops at the cap", async () => {

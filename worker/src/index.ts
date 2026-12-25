@@ -1,6 +1,6 @@
 import { aiAllowed, aiTonight, checkAiLimits, parseAiRequest } from "./ai";
 import type { CacheLike, Deps, Env } from "./env";
-import { verifyIdToken } from "./firebaseAuth";
+import { emailOf, verifyIdToken } from "./firebaseAuth";
 import {
   ApiError,
   allowedOrigin,
@@ -251,7 +251,8 @@ async function route(
       .split(",")
       .map((x) => x.trim().toLowerCase())
       .filter(Boolean);
-    if (!user.email || !allowed.includes(user.email))
+    const email = allowed.length ? await emailOf(deps, user) : null;
+    if (!email || !allowed.includes(email))
       throw new ApiError(403, "torrents_private", "Not for this account");
     if (!torrents) return json({ url: publicParser(deps.env) });
     const year = Number(url.searchParams.get("year")) || null;
@@ -524,7 +525,12 @@ async function route(
       request.headers.get("Authorization"),
       deps.env.FIREBASE_PROJECT_ID || "umbra-18ba8",
     );
-    if (!aiAllowed(deps.env.AI_USERS, user.email))
+    if (
+      !aiAllowed(
+        deps.env.AI_USERS,
+        deps.env.AI_USERS ? await emailOf(deps, user) : user.email,
+      )
+    )
       throw new ApiError(403, "ai_not_allowed", "AI is not enabled for you");
     let raw: unknown;
     try {

@@ -205,3 +205,95 @@ test("a parser that turns the server away is asked by the device itself", async 
     "SECRETHASH",
   );
 });
+
+test.describe("on the TV", () => {
+  test.use({ viewport: { width: 960, height: 540 } });
+  test("the title has a row of releases, and says so when the parser is silent", async ({
+    page,
+    context,
+  }) => {
+    let down = false;
+    await context.route(`${API}/**`, (route) => {
+      if (route.request().method() === "OPTIONS")
+        return route.fulfill({ status: 204, headers: cors });
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/health")
+        return route.fulfill({
+          headers: cors,
+          json: { ok: true, services: { torrents: true } },
+        });
+      if (pathname === "/torrents/parser")
+        return route.fulfill({
+          headers: cors,
+          json: { url: "https://parser.test" },
+        });
+      return route.fulfill({
+        status: 502,
+        headers: cors,
+        json: { error: "torrents_error" },
+      });
+    });
+    await context.route("https://parser.test/**", (route) => {
+      if (down) return route.abort();
+      const x = (Title: string, gb: number, Seeders: number) => ({
+        Title: `Сплит / Split (2016) ${Title}`,
+        Size: gb * 1024 ** 3,
+        Seeders,
+        Tracker: "rutracker",
+      });
+      return route.fulfill({
+        headers: cors,
+        json: {
+          Results: [
+            x("WEB-DL 2160p HDR | Дубляж", 24, 24),
+            x("BDRip 2160p HDR Ukr", 20, 6),
+            x("BDRip 1080p | Дубляж", 17, 37),
+            x("BDRip 720p | AVO", 5, 3),
+          ],
+        },
+      });
+    });
+    const film = (id: number, title: string, original: string) => ({
+      id,
+      title,
+      original_title: original,
+      release_date: "2016-09-26",
+      overview: "Двадцять три особистості.",
+      external_ids: {},
+    });
+    await context.route("https://api.themoviedb.org/**", (route) => {
+      const url = route.request().url();
+      return route.fulfill({
+        json: url.includes("/movie/381288?")
+          ? film(381288, "Сплит", "Split")
+          : url.includes("/movie/381289?")
+            ? film(381289, "Інший", "Other")
+            : { page: 1, total_pages: 1, total_results: 0, results: [] },
+      });
+    });
+    await register(page);
+    await page.goto("?tv=1#/title/movie/381288");
+    await expect(
+      page.getByText("4K HDR · 24 ГБ · Дубляж · швидко, 24 роздають"),
+    ).toBeVisible();
+    const focused = () =>
+      page.evaluate(
+        () => document.querySelector("[data-focused]")?.textContent ?? "",
+      );
+    // Actions, the rating, then the releases right below.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(focused).toContain("4K");
+    expect(await focused()).toContain("20–24 ГБ");
+    expect(await focused()).toContain("Українська, Дубляж");
+    await page.keyboard.press("ArrowRight");
+    expect(await focused()).toContain("37 роздають");
+    if (process.env.SHOT) {
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `${process.env.SHOT}/tv-releases.png` });
+    }
+    down = true;
+    await page.goto("?tv=1#/title/movie/381289");
+    await expect(page.getByText("парсер зараз не відповідає")).toBeVisible();
+  });
+});

@@ -1,4 +1,5 @@
 import type { Deps } from "./env";
+import { googleToken } from "./google";
 import { ApiError, cached } from "./http";
 
 /**
@@ -105,4 +106,51 @@ async function checkSignature(
     new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
   );
   if (!valid) throw new ApiError(401, "bad_token", "Bad signature");
+}
+
+/**
+ * The person's confirmed address. A TV signed in with the phone (a custom
+ * token) may carry none in its token: then it is read from the account.
+ */
+export async function emailOf(deps: Deps, user: FirebaseUser) {
+  if (user.email) return user.email;
+  if (!deps.env.FIREBASE_SERVICE_ACCOUNT) return null;
+  const project = deps.env.FIREBASE_PROJECT_ID || "umbra-18ba8";
+  try {
+    const { body } = await cached(
+      deps,
+      `firebase/email/${user.uid}`,
+      600,
+      async () => {
+        const token = await googleToken(
+          deps,
+          "https://www.googleapis.com/auth/identitytoolkit",
+          "google/identity-token",
+        );
+        const r = await deps.fetch(
+          `https://identitytoolkit.googleapis.com/v1/projects/${project}/accounts:lookup`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ localId: [user.uid] }),
+          },
+        );
+        if (!r.ok) throw new Error(`accounts:lookup ${r.status}`);
+        const data = (await r.json()) as {
+          users?: Array<{ email?: string; emailVerified?: boolean }>;
+        };
+        const found = data.users?.[0];
+        return found?.emailVerified && found.email
+          ? found.email.toLowerCase()
+          : "";
+      },
+    );
+    return body || null;
+  } catch (error) {
+    console.error("Cannot read the account's email:", error);
+    return null;
+  }
 }

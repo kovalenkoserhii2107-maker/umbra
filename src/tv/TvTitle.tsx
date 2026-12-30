@@ -23,10 +23,12 @@ import {
   crewRows,
   detailRows,
   providerGroups,
+  releaseLine as releaseWhen,
   sortedVideos,
   statusLabel,
   votesShort,
 } from "../lib/titleFacts";
+import { localIso } from "../lib/releases";
 import { useAuth } from "../lib/auth";
 import { loadFriendsOn, useFriendList } from "../lib/friends";
 import { Avatar, byInterest, sharedStatus } from "../components/FriendsIndex";
@@ -454,6 +456,12 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
   }, [seasonCol]);
 
   const rated = certification(item, media, settings.region);
+  const release = releaseWhen(
+    item,
+    media,
+    settings.region,
+    localIso(new Date()),
+  );
   const meta = [
     years(item, media),
     media === "tv"
@@ -577,6 +585,24 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
             {original && original !== title ? (
               <p className="mt-1 truncate text-[15px] text-white/50">
                 {original}
+              </p>
+            ) : null}
+            {release ? (
+              <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-[16px]">
+                <span className="text-white/60">{release.label}</span>
+                <span className="font-semibold text-ink">{release.date}</span>
+                {release.when ? (
+                  <span
+                    className={
+                      release.upcoming ? "text-accent" : "text-white/60"
+                    }
+                  >
+                    · {release.when}
+                  </span>
+                ) : null}
+                {release.extra ? (
+                  <span className="text-white/60">· {release.extra}</span>
+                ) : null}
               </p>
             ) : null}
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-white/75">

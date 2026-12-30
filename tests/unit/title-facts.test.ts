@@ -6,6 +6,7 @@ import {
   money,
   providerGroups,
   regionalDates,
+  releaseLine,
   sortedVideos,
   votesLabel,
 } from "../../src/lib/titleFacts";
@@ -158,5 +159,68 @@ describe("title facts", () => {
         },
       }).map((r) => r.role),
     ).toEqual(["Композитор", "Оператор"]);
+  });
+
+  it("says when a movie came out, with its online date", () => {
+    expect(releaseLine(movie, "movie", "UA", "2017-05-10")).toEqual({
+      label: "Вийшов",
+      date: "4 травня 2017",
+      when: "6 днів тому",
+      upcoming: false,
+      extra: "Онлайн — 22 серпня 2017 · через 104 дні",
+    });
+    expect(releaseLine(movie, "movie", "UA", "2018-01-01")).toMatchObject({
+      label: "Вийшов",
+      when: null,
+      extra: "Онлайн з 22 серпня 2017",
+    });
+  });
+
+  it("counts down to an upcoming movie, by TMDB's date without a regional one", () => {
+    expect(
+      releaseLine(
+        { id: 2, title: "Soon", release_date: "2027-02-14" },
+        "movie",
+        "UA",
+        "2026-12-30",
+      ),
+    ).toEqual({
+      label: "Виходить",
+      date: "14 лютого 2027",
+      when: "через 46 днів",
+      upcoming: true,
+      extra: null,
+    });
+  });
+
+  it("gives a show's premiere and its next episode", () => {
+    expect(
+      releaseLine(
+        {
+          id: 3,
+          name: "Show",
+          first_air_date: "2024-03-03",
+          next_episode_to_air: {
+            id: 9,
+            name: "",
+            season_number: 2,
+            episode_number: 1,
+            air_date: "2027-01-05",
+          },
+        },
+        "tv",
+        "UA",
+        "2026-12-30",
+      ),
+    ).toEqual({
+      label: "Прем'єра",
+      date: "3 березня 2024",
+      when: null,
+      upcoming: false,
+      extra: "2 сезон — 5 січня 2027 · через 6 днів",
+    });
+    expect(
+      releaseLine({ id: 4, name: "Undated" }, "tv", "UA", "2026-12-30"),
+    ).toBe(null);
   });
 });

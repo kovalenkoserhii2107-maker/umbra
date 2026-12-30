@@ -23,10 +23,12 @@ import { fetchOmdbInfo, type OmdbScores } from "../lib/omdb";
 import {
   certification,
   crewCards,
+  releaseLine,
   showTypeLabel,
   sortedVideos,
   statusLabel,
   votesShort,
+  type ReleaseLine,
 } from "../lib/titleFacts";
 import { CollectionMark } from "../components/CollectionMark";
 import { LoadingMotion } from "../components/LoadingMotion";
@@ -60,7 +62,7 @@ import {
   rememberRating,
   type CriticScores,
 } from "../lib/ratings";
-import { dateLabel, runtimeLabel, yearOf } from "../lib/format";
+import { runtimeLabel, yearOf } from "../lib/format";
 import { byCatalogRank } from "../lib/rank";
 import { localIso } from "../lib/releases";
 import { fetchMdbScores, mdbTiles } from "../lib/mdblist";
@@ -161,6 +163,28 @@ function PosterRow({
   );
 }
 
+/** The release date, set apart under the title so it is seen at once. */
+function ReleaseDate({ release }: { release: ReleaseLine }) {
+  return (
+    <div className="mt-2.5">
+      <p
+        className={`inline-flex flex-wrap items-baseline gap-x-1.5 rounded-lg border px-2.5 py-1.5 text-sm ${release.upcoming ? "border-accent/50 bg-accent/10" : "border-hairline bg-black/25"}`}
+      >
+        <span className="text-mute">{release.label}</span>
+        <span className="font-semibold text-ink">{release.date}</span>
+        {release.when ? (
+          <span className={release.upcoming ? "text-accent" : "text-mute"}>
+            · {release.when}
+          </span>
+        ) : null}
+      </p>
+      {release.extra ? (
+        <p className="mt-1 text-xs text-mute">{release.extra}</p>
+      ) : null}
+    </div>
+  );
+}
+
 /** "2019–2023" for finished shows, "2019 — н. в." for running ones. */
 function years(item: TitleDetails, media: MediaType) {
   const first = yearOf(item.release_date || item.first_air_date);
@@ -238,7 +262,12 @@ export function TitlePage() {
   const original = item.original_title || item.original_name;
   const released = item.release_date || item.first_air_date;
   const year = yearOf(released);
-  const upcoming = released && released.slice(0, 10) > localIso(new Date());
+  const release = releaseLine(
+    item,
+    media,
+    settings.region,
+    localIso(new Date()),
+  );
   const runtime = item.runtime || item.episode_run_time?.[0];
   const rated = certification(item, media, settings.region);
   const status = statusLabel(item.status);
@@ -389,6 +418,7 @@ export function TitlePage() {
             {original && original !== title ? (
               <p className="mt-0.5 truncate text-sm text-dim">{original}</p>
             ) : null}
+            {release ? <ReleaseDate release={release} /> : null}
           </div>
         </div>
         <div className="px-4 pb-5 pt-4 sm:px-6">
@@ -410,11 +440,7 @@ export function TitlePage() {
                 {m}
               </span>
             ))}
-            {upcoming ? (
-              <span className="text-accent">
-                {meta.length || rated ? "· " : ""}виходить {dateLabel(released)}
-              </span>
-            ) : status && (media === "tv" || item.status !== "Released") ? (
+            {status && (media === "tv" || item.status !== "Released") ? (
               <span className="text-accent">
                 {meta.length || rated ? "· " : ""}
                 {status}

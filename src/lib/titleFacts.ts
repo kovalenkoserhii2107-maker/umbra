@@ -1,5 +1,7 @@
 import { dateLabel, plural } from "./format";
 import type { OmdbScores } from "./omdb";
+import { daysUntil, movieReleaseDate, relativeDay } from "./releases";
+import type { EpisodeRef } from "./tv";
 import type {
   MediaType,
   PersonRef,
@@ -59,6 +61,71 @@ export function regionalDates(item: TitleDetails, region: string) {
       label: RELEASE_TYPES[type],
       date: dateLabel(date),
     }));
+}
+
+export type ReleaseLine = {
+  /** "Вийшов", "Виходить", "Прем'єра". */
+  label: string;
+  /** "12 березня 2026". */
+  date: string;
+  /** "через 46 днів", "учора": always for what is ahead, for the past only when recent. */
+  when: string | null;
+  upcoming: boolean;
+  /** Online release of a movie, or the next episode of a show. */
+  extra: string | null;
+};
+
+/** Within this many days back a release still says how long ago it was. */
+const RECENT_DAYS = 30;
+
+function firstRegional(item: TitleDetails, type: number, region: string) {
+  for (const country of [region, "US"]) {
+    const date = item.release_dates?.results
+      .find((r) => r.iso_3166_1 === country)
+      ?.release_dates.filter((r) => r.type === type)
+      .map((r) => r.release_date.slice(0, 10))
+      .sort()[0];
+    if (date) return date;
+  }
+  return null;
+}
+
+/**
+ * When the title came out or comes out, for the head of its card: a movie by
+ * its first public release in the region, a show by its premiere.
+ */
+export function releaseLine(
+  item: TitleDetails & { next_episode_to_air?: EpisodeRef | null },
+  media: MediaType,
+  region: string,
+  today: string,
+): ReleaseLine | null {
+  const date =
+    media === "movie"
+      ? movieReleaseDate(item, region)
+      : item.first_air_date?.slice(0, 10) || null;
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const days = daysUntil(date, today);
+  const upcoming = days >= 0;
+  const label = media === "tv" ? "Прем'єра" : upcoming ? "Виходить" : "Вийшов";
+  const when =
+    upcoming || -days <= RECENT_DAYS ? relativeDay(date, today) : null;
+
+  let extra: string | null = null;
+  if (media === "movie") {
+    const online = firstRegional(item, 4, region);
+    if (online && online !== date)
+      extra =
+        online > today
+          ? `Онлайн — ${dateLabel(online)} · ${relativeDay(online, today)}`
+          : `Онлайн з ${dateLabel(online)}`;
+  } else {
+    const next = item.next_episode_to_air;
+    const air = next?.air_date?.slice(0, 10);
+    if (next && air && air >= today && air !== date)
+      extra = `${next.episode_number === 1 ? `${next.season_number} сезон` : "Нова серія"} — ${dateLabel(air)} · ${relativeDay(air, today)}`;
+  }
+  return { label, date: dateLabel(date), when, upcoming, extra };
 }
 
 const STATUS: Record<string, string> = {

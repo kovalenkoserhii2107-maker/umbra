@@ -113,6 +113,10 @@ test("the film page shows releases: quality, HDR, voices, seeders", async ({
     has: page.getByRole("heading", { name: "Роздачі" }),
   });
   await expect(block).toBeVisible();
+  // When it came out stands at the top of the card.
+  await expect(page.getByRole("group", { name: "Дата виходу" })).toContainText(
+    "27 лютого 2024",
+  );
   // The one to take, then a line for each quality.
   await expect(block.getByText("Найкращий варіант")).toBeVisible();
   await expect(block.getByText("4K Dolby Vision · 80 ГБ")).toBeVisible();

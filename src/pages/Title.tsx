@@ -30,6 +30,7 @@ import {
 } from "../lib/titleFacts";
 import { CollectionMark } from "../components/CollectionMark";
 import { LoadingMotion } from "../components/LoadingMotion";
+import { Premiere } from "../components/Premiere";
 import { ShareButton } from "../components/ShareButton";
 import { SendToTv } from "../components/SendToTv";
 import { useAuth } from "../lib/auth";
@@ -60,7 +61,8 @@ import {
   rememberRating,
   type CriticScores,
 } from "../lib/ratings";
-import { dateLabel, runtimeLabel, yearOf } from "../lib/format";
+import { runtimeLabel, yearOf } from "../lib/format";
+import { premiereFacts } from "../lib/premiere";
 import { byCatalogRank } from "../lib/rank";
 import { localIso } from "../lib/releases";
 import { fetchMdbScores, mdbTiles } from "../lib/mdblist";
@@ -238,7 +240,12 @@ export function TitlePage() {
   const original = item.original_title || item.original_name;
   const released = item.release_date || item.first_air_date;
   const year = yearOf(released);
-  const upcoming = released && released.slice(0, 10) > localIso(new Date());
+  const premiere = premiereFacts(
+    item,
+    media,
+    settings.region,
+    localIso(new Date()),
+  );
   const runtime = item.runtime || item.episode_run_time?.[0];
   const rated = certification(item, media, settings.region);
   const status = statusLabel(item.status);
@@ -392,8 +399,9 @@ export function TitlePage() {
           </div>
         </div>
         <div className="px-4 pb-5 pt-4 sm:px-6">
+          <Premiere facts={premiere} />
           {item.tagline ? (
-            <p className="text-sm italic text-mute">{item.tagline}</p>
+            <p className="mt-3 text-sm italic text-mute">{item.tagline}</p>
           ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-mute">
             {rated ? (
@@ -410,11 +418,7 @@ export function TitlePage() {
                 {m}
               </span>
             ))}
-            {upcoming ? (
-              <span className="text-accent">
-                {meta.length || rated ? "· " : ""}виходить {dateLabel(released)}
-              </span>
-            ) : status && (media === "tv" || item.status !== "Released") ? (
+            {status && (media === "tv" || item.status !== "Released") ? (
               <span className="text-accent">
                 {meta.length || rated ? "· " : ""}
                 {status}

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useAllPicks } from "../lib/picks";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { useAddress } from "../lib/useAddress";
 import { Empty } from "../components";
 import { correctPosterUrl } from "../lib/tmdb";
 import { useAppState, type LibraryItem, type Status } from "../state";
@@ -81,7 +82,7 @@ function AssistantPicks({ uid }: { uid: string | null }) {
 
 export function LibraryPage() {
   const { items, uid } = useAppState();
-  const [params, setParams] = useSearchParams();
+  const [params, updateParams] = useAddress();
   const filters = filtersFromParams(params);
   const { meta, loading } = useLibraryMeta(items);
   const genres = useMemo(() => genresOf(items, meta), [items, meta]);
@@ -90,7 +91,9 @@ export function LibraryPage() {
     [items, meta, params.toString()],
   );
   function set(patch: Partial<CollectionFilters>) {
-    setParams(paramsFromFilters({ ...filters, ...patch }), { replace: true });
+    updateParams((now) =>
+      paramsFromFilters({ ...filtersFromParams(now), ...patch }),
+    );
   }
   const counts = (status: "all" | Status) =>
     status === "all"
@@ -241,7 +244,7 @@ export function LibraryPage() {
         {narrowed ? (
           <button
             type="button"
-            onClick={() => setParams(new URLSearchParams(), { replace: true })}
+            onClick={() => updateParams(() => new URLSearchParams())}
             className="text-accent"
           >
             Скинути фільтри

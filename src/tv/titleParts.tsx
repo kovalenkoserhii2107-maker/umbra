@@ -8,6 +8,9 @@ import {
 } from "../lib/tmdb";
 import { VIDEO_TYPES } from "../lib/titleFacts";
 import { dateLabel } from "../lib/format";
+import { Signal, hdrLabel } from "../components/Releases";
+import type { QualityGroup } from "../lib/api";
+import { groupVoices, qualityLabel, sizeRange } from "../lib/torrents";
 
 /**
  * The parts of a title's TV screen beyond the essentials: what the phone
@@ -305,6 +308,46 @@ export function Reader({
     </div>
   );
 }
+
+export const RELEASE_STEP = 232;
+
+/** One quality of the releases: size, language, how fast it will load. */
+export const ReleaseCard = memo(function ReleaseCard({
+  group: g,
+  focused,
+}: {
+  group: QualityGroup;
+  focused: boolean;
+}) {
+  return (
+    <div
+      data-focused={focused || undefined}
+      className={`h-[132px] w-[216px] shrink-0 rounded-2xl p-4 transition-[transform,background-color] duration-150 ${
+        focused
+          ? "scale-[1.03] bg-white/[0.14] shadow-[0_0_0_3px_var(--color-accent)]"
+          : "bg-white/[0.07]"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[22px] leading-none tracking-tight">
+          {qualityLabel(g.quality)}
+          {hdrLabel(g) ? (
+            <span className="ml-1.5 text-[12px] text-white/60">
+              {g.dv ? "DV" : "HDR"}
+            </span>
+          ) : null}
+        </p>
+        <Signal seeders={g.seeders} />
+      </div>
+      <p className="mt-3 text-[15px]">
+        {sizeRange(g.minSize, g.maxSize) || "розмір невідомий"}
+      </p>
+      <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-white/65">
+        {groupVoices(g).join(", ") || "Мова не вказана"}
+      </p>
+    </div>
+  );
+});
 
 /** A small heading over a part of the screen that is not a rail. */
 export function PartTitle({ children }: { children: ReactNode }) {

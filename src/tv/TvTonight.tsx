@@ -180,6 +180,8 @@ function Intro({
   onRewatch: () => void;
 }) {
   const menu = useMenu("/tonight");
+  /** OK pressed on Claude before it is known to answer: opens once it is. */
+  const [waiting, setWaiting] = useState(false);
   const cards = [
     ...(resume
       ? [
@@ -207,9 +209,11 @@ function Intro({
             title: "З Claude",
             text:
               ai === null
-                ? "Перевіряю, чи на зв'язку Claude…"
+                ? waiting
+                  ? "Уже відкриваю — чекаю на відповідь Claude…"
+                  : "Перевіряю, чи на зв'язку Claude…"
                 : "Чотири питання під твою полицю — і фільми, які потраплять у ціль",
-            run: () => ai && onMode("ai"),
+            run: () => (ai ? onMode("ai") : setWaiting(true)),
           },
         ]
       : []),
@@ -233,6 +237,14 @@ function Intro({
   useTvBack(nav.lane !== "tabs", () => nav.focus("tabs", menu.index));
   const at = (lane: string, n: number) =>
     nav.lane === lane && nav.col(lane) === n;
+  const onClaude =
+    nav.lane === "modes" && cards[nav.col("modes")]?.key === "ai";
+  useEffect(() => {
+    if (!waiting) return;
+    // Moving to something else takes the press back.
+    if (!onClaude) setWaiting(false);
+    else if (ai) onMode("ai");
+  }, [waiting, onClaude, ai]);
   return (
     <>
       <Tabs

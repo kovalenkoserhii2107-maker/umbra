@@ -350,11 +350,14 @@ test("TV Claude: an option shows the film it names, full text, and «своїм�
     if (request.method() === "OPTIONS")
       return route.fulfill({ status: 204, headers: cors });
     const url = new URL(request.url());
-    if (url.pathname === "/health")
+    if (url.pathname === "/health") {
+      // OK is pressed on «З Claude» before this answer: the press must stay.
+      await new Promise((done) => setTimeout(done, 2500));
       return route.fulfill({
         headers: cors,
         json: { ok: true, services: { ai: true } },
       });
+    }
     if (url.pathname === "/ai/tonight") {
       asked.push(JSON.parse(request.postData() || "{}"));
       const n = asked.at(-1)!.steps.length;

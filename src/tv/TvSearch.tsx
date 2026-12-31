@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useAddress } from "../lib/useAddress";
 import { useAsync } from "../components";
 import { useTvBack } from "../components/TvFocus";
 import { findTitles, profileUrl, type Found } from "../lib/catalog";
@@ -73,7 +74,7 @@ function useSettled<T>(value: T, ms: number) {
 export function TvSearch() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [params, setParams] = useSearchParams();
+  const [params, updateParams] = useAddress();
   const q = params.get("q")?.trim() || "";
   const [text, setText] = useState(q);
   const [layout, setLayout] = useState<Layout>("uk");
@@ -90,15 +91,11 @@ export function TvSearch() {
   const menu = useMenu("/search");
 
   function search(value: string) {
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (value) next.set("q", value);
-        else next.delete("q");
-        return next;
-      },
-      { replace: true },
-    );
+    updateParams((next) => {
+      if (value) next.set("q", value);
+      else next.delete("q");
+      return next;
+    });
   }
 
   /** Text that comes whole (voice, a recent search) is searched at once. */

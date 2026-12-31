@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAsync } from "../components";
 import { LoadingMotion } from "../components/LoadingMotion";
+import { PremiereLine } from "../components/Premiere";
+import { premiereFacts } from "../lib/premiere";
+import { localIso } from "../lib/releases";
 import { profileUrl } from "../lib/catalog";
 import { plural, runtimeLabel, yearOf } from "../lib/format";
 import { fetchCriticScores, fetchImdbRating } from "../lib/ratings";
@@ -606,6 +609,14 @@ function TitleView({ item, media }: { item: Show; media: MediaType }) {
                 {original}
               </p>
             ) : null}
+            <PremiereLine
+              facts={premiereFacts(
+                item,
+                media,
+                settings.region,
+                localIso(new Date()),
+              )}
+            />
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-white/75">
               {rated ? (
                 <span className="rounded border border-white/50 px-1.5 font-mono text-[12px] text-ink">

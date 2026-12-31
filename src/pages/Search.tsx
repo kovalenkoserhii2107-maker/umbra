@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { useAddress } from "../lib/useAddress";
 import { ErrorBox } from "../components";
 import {
   catalog,
@@ -227,7 +228,7 @@ function FilterGroup({
 
 export function SearchPage() {
   const { get, settings } = useAppState();
-  const [params, setParams] = useSearchParams();
+  const [params, updateParams] = useAddress();
   const q = params.get("q")?.trim() || "";
   const tab = (TABS.find(([id]) => id === params.get("tab"))?.[0] ??
     "all") as Tab;
@@ -260,12 +261,7 @@ export function SearchPage() {
 
   /** Filters are kept in the address; the tab stays where it is. */
   function setFilters(update: (f: SearchFilters) => SearchFilters) {
-    setParams(
-      (prev) => filtersToParams(update(filtersFromParams(prev)), prev),
-      {
-        replace: true,
-      },
-    );
+    updateParams((now) => filtersToParams(update(filtersFromParams(now)), now));
   }
 
   const genreName = (id: number) =>
@@ -367,14 +363,11 @@ export function SearchPage() {
     ];
 
   function applyPreset(preset: Partial<SearchFilters>) {
-    setParams(
-      (prev) => {
-        const next = filtersToParams({ ...defaultFilters, ...preset }, prev);
-        if (preset.kind && preset.kind !== "all") next.set("tab", preset.kind);
-        return next;
-      },
-      { replace: true },
-    );
+    updateParams((now) => {
+      const next = filtersToParams({ ...defaultFilters, ...preset }, now);
+      if (preset.kind && preset.kind !== "all") next.set("tab", preset.kind);
+      return next;
+    });
   }
 
   /** Genre chips: tap to include, again to exclude, again to clear. */
@@ -394,15 +387,11 @@ export function SearchPage() {
 
   function setParam(key: string, value: string) {
     if (key === "q") ownQuery.current = value;
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (value) next.set(key, value);
-        else next.delete(key);
-        return next;
-      },
-      { replace: true },
-    );
+    updateParams((next) => {
+      if (value) next.set(key, value);
+      else next.delete(key);
+      return next;
+    });
   }
 
   // The URL can change from outside (back button, a link). The address
